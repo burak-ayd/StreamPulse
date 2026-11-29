@@ -54,6 +54,7 @@ export function LibraryItemMenuBody({
 	spec,
 	close,
 	autoFocus,
+	compact = false,
 	width,
 }) {
 	const { item, onDetails, onRemove, activeTab } = spec;
@@ -161,6 +162,7 @@ export function LibraryItemMenuBody({
 		<AppMenuList
 			items={items}
 			width={width}
+			compact={compact}
 			autoFocusFirst={autoFocus}
 			onItemPress={(pressed) => {
 				close?.();

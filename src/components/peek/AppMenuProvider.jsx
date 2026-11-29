@@ -15,10 +15,10 @@ import {
 	BackHandler,
 	Modal,
 	Platform,
-	Pressable,
 	ScrollView,
 	StyleSheet,
 	Text,
+	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AppMenuList from "./AppMenuList";
@@ -87,9 +87,11 @@ export function AppMenuProvider({ children }) {
 
 function TVMenuPanel({ menu, onClose }) {
 	const { sp, width, height } = useTvMetrics();
+	const [contentReady, setContentReady] = useState(false);
 
 	useEffect(() => {
 		if (!menu) return;
+		setContentReady(false);
 		const sub = BackHandler.addEventListener(
 			"hardwareBackPress",
 			() => {
@@ -97,7 +99,13 @@ function TVMenuPanel({ menu, onClose }) {
 				return true;
 			},
 		);
-		return () => sub.remove();
+		// İçerik, Modal penceresi bağlandıktan SONRA mount edilir: ilk
+		// satırın `hasTVPreferredFocus`'u ancak o zaman requestFocus edebilir.
+		const timer = setTimeout(() => setContentReady(true), 300);
+		return () => {
+			clearTimeout(timer);
+			sub.remove();
+		};
 	}, [menu, onClose]);
 
 	if (!menu) return null;
@@ -118,12 +126,9 @@ function TVMenuPanel({ menu, onClose }) {
 			statusBarTranslucent
 			visible
 			onRequestClose={onClose}>
-			<Pressable
-				style={styles.backdrop}
-				focusable={false}
-				onPress={onClose}>
+			<View style={styles.backdrop}>
 				<TVFocusTrap active onDeactivate={onClose}>
-					<Pressable
+					<View
 						style={[
 							styles.panel,
 							{
@@ -131,9 +136,7 @@ function TVMenuPanel({ menu, onClose }) {
 								maxHeight: height * 0.82,
 								padding: sp(14),
 							},
-						]}
-						focusable={false}
-						onPress={(e) => e.stopPropagation()}>
+						]}>
 						<Text
 							style={[
 								styles.title,
@@ -141,33 +144,37 @@ function TVMenuPanel({ menu, onClose }) {
 							]}>
 							İŞLEMLER
 						</Text>
-						{menu.render ? (
-							<ScrollView
-								focusable={false}
-								showsVerticalScrollIndicator={false}
-								style={{ maxHeight: height * 0.62 }}>
-								{menu.render({
-									close: onClose,
-									autoFocus: true,
-									width: contentWidth,
-								})}
-							</ScrollView>
-						) : (
-							<ScrollView
-								focusable={false}
-								showsVerticalScrollIndicator={false}
-								style={{ maxHeight: height * 0.62 }}>
-								<AppMenuList
-									items={menu.items}
-									onItemPress={handleItemPress}
-									autoFocusFirst
-									width={contentWidth}
-								/>
-							</ScrollView>
-						)}
-					</Pressable>
+						{contentReady ? (
+							menu.render ? (
+								<ScrollView
+									focusable={false}
+									showsVerticalScrollIndicator={false}
+									style={{ maxHeight: height * 0.62 }}>
+									{menu.render({
+										close: onClose,
+										autoFocus: true,
+										compact: true,
+										width: contentWidth,
+									})}
+								</ScrollView>
+							) : (
+								<ScrollView
+									focusable={false}
+									showsVerticalScrollIndicator={false}
+									style={{ maxHeight: height * 0.62 }}>
+									<AppMenuList
+										items={menu.items}
+										onItemPress={handleItemPress}
+										autoFocusFirst
+										compact
+										width={contentWidth}
+									/>
+								</ScrollView>
+							)
+						) : null}
+					</View>
 				</TVFocusTrap>
-			</Pressable>
+			</View>
 		</Modal>
 	);
 }

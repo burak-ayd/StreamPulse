@@ -2,9 +2,7 @@ import { FontFamily, Palette } from "@/constants/theme";
 import TVPressable from "@/components/common/TVPressable";
 import Image from "@/components/common/SmartImage";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
-import { useEffect, useState } from "react";
 import {
-	Platform,
 	StyleSheet,
 	Text,
 	View,
@@ -34,6 +32,7 @@ export default function AppMenuList({
 	onItemPress,
 	autoFocusFirst = false,
 	width,
+	compact: compactAll = false,
 }) {
 	const { width: windowWidth } = useWindowDimensions();
 	// Menü telefon genişliğine göre ölçeklenir (Netflix tarzı geniş menü):
@@ -41,18 +40,11 @@ export default function AppMenuList({
 	const resolvedWidth = width ?? Math.min(windowWidth * 0.9, 520);
 
 	/*
-	 * TV odak: `hasTVPreferredFocus` YALNIZCA view pencereye eklendikten
-	 * sonra `true`'ya geçerse `requestFocus()` çağırır. Statik `autoFocus`
-	 * Modal açılırken uygulanıp kayboluyordu; bu yüzden ilk satır kısa bir
-	 * gecikmeyle "arm" edilir (RN TV'de programatik focus komutu kapalı).
+	 * TV odak: menü içeriği Modal penceresi bağlandıktan sonra mount edilir
+	 * (bkz. AppMenuProvider `contentReady`). İlk basılabilir satır bu yüzden
+	 * `hasTVPreferredFocus` ile doğrudan mount olur ve odağı alır.
 	 */
-	const [focusArmed, setFocusArmed] = useState(false);
-	useEffect(() => {
-		if (!autoFocusFirst || !Platform.isTV) return;
-		const timer = setTimeout(() => setFocusArmed(true), 150);
-		return () => clearTimeout(timer);
-	}, [autoFocusFirst]);
-	const renderRow = (item, index, { compact = false, autoFocus = false } = {}) => {
+	const renderRow = (item, index, { compact = compactAll, autoFocus = false } = {}) => {
 		if (item.type === "header") {
 			return (
 				<View key={item.key || item.title} style={styles.header}>
@@ -105,7 +97,7 @@ export default function AppMenuList({
 
 		return (
 			<TVPressable
-				key={item.key || item.title}
+				key={`${item.key || item.title}${autoFocus ? "-arm" : ""}`}
 				style={[
 					styles.row,
 					compact && styles.rowCompact,
@@ -187,15 +179,28 @@ export default function AppMenuList({
 		);
 	};
 
+	const isRowItem = (item) =>
+		item.type !== "header" && item.type !== "info" && item.type !== "label";
+
+	// İlk BASILABİLİR satır odak alır; başlık/etiket/bilgi satırları
+	// odaklanamaz, onlara `hasTVPreferredFocus` vermek odağı boşa harcar.
+	let armedRow = false;
+	const shouldArm = (item) => {
+		if (!autoFocusFirst || armedRow) return false;
+		if (!isRowItem(item)) return false;
+		armedRow = true;
+		return true;
+	};
+
 	return (
 		<View style={[styles.menu, { width: resolvedWidth, maxWidth: "100%" }]}>
-			{items.map((item, index) => {
+			{items.map((item) => {
 				if (item.type === "columns") {
 					return (
 						<View
 							key={item.key || "columns"}
 							style={styles.columns}>
-							{item.groups.map((group, groupIndex) => (
+							{item.groups.map((group) => (
 								<View
 									key={group.key || group.title}
 									style={styles.column}>
@@ -210,10 +215,7 @@ export default function AppMenuList({
 											renderRow(sub, subIndex, {
 												compact: true,
 												autoFocus:
-													autoFocusFirst &&
-													focusArmed &&
-													groupIndex === 0 &&
-													subIndex === 0,
+													shouldArm(sub),
 											}),
 										)}
 									</View>
@@ -222,8 +224,8 @@ export default function AppMenuList({
 						</View>
 					);
 				}
-				return renderRow(item, index, {
-					autoFocus: autoFocusFirst && focusArmed && index === 0,
+				return renderRow(item, 0, {
+					autoFocus: shouldArm(item),
 				});
 			})}
 		</View>

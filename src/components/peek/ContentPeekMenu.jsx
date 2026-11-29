@@ -66,6 +66,7 @@ export function ContentMenuBody({
 	spec,
 	close,
 	autoFocus = false,
+	compact = false,
 	width,
 }) {
 	const { item, platformName, onPlay, onDetails } = spec;
@@ -410,6 +411,7 @@ export function ContentMenuBody({
 		<AppMenuList
 			items={items}
 			width={width}
+			compact={compact}
 			onItemPress={(pressed) => {
 				close?.();
 				pressed.onPress?.();

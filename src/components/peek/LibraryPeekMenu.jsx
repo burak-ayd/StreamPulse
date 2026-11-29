@@ -49,6 +49,7 @@ export function LibraryMenuBody({
 	spec,
 	close,
 	autoFocus = false,
+	compact = false,
 	width,
 }) {
 	const { item, onChanged } = spec;
@@ -116,6 +117,7 @@ export function LibraryMenuBody({
 		<AppMenuList
 			items={items}
 			width={width}
+			compact={compact}
 			autoFocusFirst={autoFocus}
 			onItemPress={(pressed) => {
 				close?.();

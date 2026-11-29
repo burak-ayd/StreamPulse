@@ -181,19 +181,11 @@ export default function BottomNavigation({ activeRoute, onOpenPlatforms }) {
 								[isActive ? Palette.primary : "transparent", Palette.primary]
 							);
 							const borderWidth = interpolate(focusProgress.value, [0, 1], [0, 3]);
-							const shadowOpacity = interpolate(focusProgress.value, [0, 1], [0, 0.4]);
-							const shadowRadius = interpolate(focusProgress.value, [0, 1], [0, 8]);
-							const elevation = interpolate(focusProgress.value, [0, 1], [0, 4]);
 							return {
 								transform: [{ scale }],
 								backgroundColor,
 								borderColor,
 								borderWidth,
-								shadowColor: Palette.primary,
-								shadowOffset: { width: 0, height: 0 },
-								shadowOpacity,
-								shadowRadius,
-								elevation,
 							};
 						});
 
