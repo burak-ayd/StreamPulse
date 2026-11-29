@@ -20,7 +20,8 @@ import {
 	ScrollView,
 	StyleSheet,
 	Text,
-	View,
+	UIManager,
+	findNodeHandle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AppMenuList from "./AppMenuList";
@@ -89,7 +90,7 @@ export function AppMenuProvider({ children }) {
 
 function TVMenuPanel({ menu, onClose }) {
 	const { sp, width, height } = useTvMetrics();
-	const contentRef = useRef(null);
+	const firstRowRef = useRef(null);
 
 	useEffect(() => {
 		if (!menu) return;
@@ -103,13 +104,27 @@ function TVMenuPanel({ menu, onClose }) {
 		return () => sub.remove();
 	}, [menu, onClose]);
 
+	// Modal açıldıktan sonra ilk satıra ODAK VER. `hasTVPreferredFocus`
+	// tek başına yeterli olmuyor: Modal/ScrollView odak isteğini yutuyor ve
+	// odak arkadaki kartta kalınca OK, menü satırı yerine kartı çalıştırıyor.
+	useEffect(() => {
+		if (!menu) return;
+		const timers = [80, 240].map((delay) =>
+			setTimeout(() => {
+				const node = firstRowRef.current;
+				const tag = node ? findNodeHandle(node) : null;
+				if (tag != null) {
+					UIManager.dispatchViewManagerCommand(tag, "requestTVFocus", []);
+				}
+			}, delay),
+		);
+		return () => timers.forEach(clearTimeout);
+	}, [menu]);
+
 	if (!menu) return null;
 
 	const panelWidth = Math.min(sp(760), width - sp(140));
-	// Satırlar 1.12× ölçeklendiği için liste kutusu o orana bölünür;
-	// aksi hâlde menü panelin kenarından taşar.
-	const scale = 1.12;
-	const contentWidth = Math.round((panelWidth - sp(36)) / scale);
+	const contentWidth = Math.round(panelWidth - sp(28));
 
 	const handleItemPress = (item) => {
 		if (item.disabled) return;
@@ -124,13 +139,12 @@ function TVMenuPanel({ menu, onClose }) {
 			statusBarTranslucent
 			visible
 			onRequestClose={onClose}>
-			<Pressable style={styles.backdrop} onPress={onClose}>
-				<TVFocusTrap
-					active
-					onDeactivate={onClose}
-					contentRef={contentRef}>
+			<Pressable
+				style={styles.backdrop}
+				focusable={false}
+				onPress={onClose}>
+				<TVFocusTrap active onDeactivate={onClose}>
 					<Pressable
-						ref={contentRef}
 						style={[
 							styles.panel,
 							{
@@ -139,6 +153,7 @@ function TVMenuPanel({ menu, onClose }) {
 								padding: sp(14),
 							},
 						]}
+						focusable={false}
 						onPress={(e) => e.stopPropagation()}>
 						<Text
 							style={[
@@ -147,30 +162,32 @@ function TVMenuPanel({ menu, onClose }) {
 							]}>
 							İŞLEMLER
 						</Text>
-						<View style={{ transform: [{ scale }] }}>
-							{menu.render ? (
-								<ScrollView
-									showsVerticalScrollIndicator={false}
-									style={{ maxHeight: height * 0.62 }}>
-									{menu.render({
-										close: onClose,
-										autoFocus: true,
-										width: contentWidth,
-									})}
-								</ScrollView>
-							) : (
-								<ScrollView
-									showsVerticalScrollIndicator={false}
-									style={{ maxHeight: height * 0.62 }}>
-									<AppMenuList
-										items={menu.items}
-										onItemPress={handleItemPress}
-										autoFocusFirst
-										width={contentWidth}
-									/>
-								</ScrollView>
-							)}
-						</View>
+						{menu.render ? (
+							<ScrollView
+								focusable={false}
+								showsVerticalScrollIndicator={false}
+								style={{ maxHeight: height * 0.62 }}>
+								{menu.render({
+									close: onClose,
+									autoFocus: true,
+									firstRowRef,
+									width: contentWidth,
+								})}
+							</ScrollView>
+						) : (
+							<ScrollView
+								focusable={false}
+								showsVerticalScrollIndicator={false}
+								style={{ maxHeight: height * 0.62 }}>
+								<AppMenuList
+									items={menu.items}
+									onItemPress={handleItemPress}
+									autoFocusFirst
+									firstRowRef={firstRowRef}
+									width={contentWidth}
+								/>
+							</ScrollView>
+						)}
 					</Pressable>
 				</TVFocusTrap>
 			</Pressable>

@@ -3,7 +3,6 @@ import TVPressable from "@/components/common/TVPressable";
 import Image from "@/components/common/SmartImage";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import {
-	ScrollView,
 	StyleSheet,
 	Text,
 	View,
@@ -33,13 +32,12 @@ export default function AppMenuList({
 	onItemPress,
 	autoFocusFirst = false,
 	width,
-	columnMaxHeight,
+	firstRowRef,
 }) {
 	const { width: windowWidth } = useWindowDimensions();
 	// Menü telefon genişliğine göre ölçeklenir (Netflix tarzı geniş menü):
 	// iki kolon rahat sığsın diye ekranın %90'ı, tablette 520dp tavan.
 	const resolvedWidth = width ?? Math.min(windowWidth * 0.9, 520);
-	const maxColumnHeight = columnMaxHeight ?? null;
 	const renderRow = (item, index, { compact = false, autoFocus = false } = {}) => {
 		if (item.type === "header") {
 			return (
@@ -94,6 +92,7 @@ export default function AppMenuList({
 		return (
 			<TVPressable
 				key={item.key || item.title}
+				ref={autoFocus ? firstRowRef : undefined}
 				style={[
 					styles.row,
 					compact && styles.rowCompact,
@@ -155,6 +154,7 @@ export default function AppMenuList({
 					<View
 						style={[
 							styles.valueBadge,
+							compact && styles.valueBadgeCompact,
 							item.valueColor && {
 								borderColor: `${item.valueColor}66`,
 								backgroundColor: `${item.valueColor}1f`,
@@ -163,6 +163,7 @@ export default function AppMenuList({
 						<Text
 							style={[
 								styles.valueText,
+								compact && styles.valueTextCompact,
 								item.valueColor && { color: item.valueColor },
 							]}
 							numberOfLines={1}>
@@ -199,18 +200,8 @@ export default function AppMenuList({
 											{group.title}
 										</Text>
 									)}
-									<ScrollView
-										style={
-											maxColumnHeight
-												? { maxHeight: maxColumnHeight }
-												: undefined
-										}
-										contentContainerStyle={
-											styles.columnScrollContent
-										}
-										nestedScrollEnabled
-										scrollEnabled={Boolean(maxColumnHeight)}
-										showsVerticalScrollIndicator={false}>
+									<View
+										style={styles.columnScrollContent}>
 										{group.items.map((sub, subIndex) =>
 											renderRow(sub, subIndex, {
 												compact: true,
@@ -220,7 +211,7 @@ export default function AppMenuList({
 													subIndex === 0,
 											}),
 										)}
-									</ScrollView>
+									</View>
 								</View>
 							))}
 						</View>
@@ -381,6 +372,7 @@ const styles = StyleSheet.create({
 		fontSize: 13.5,
 		fontFamily: FontFamily.semiBold,
 		color: Palette.onSurface,
+		flexShrink: 1,
 	},
 	titleCompact: {
 		fontSize: 12.5,
@@ -413,5 +405,13 @@ const styles = StyleSheet.create({
 		fontSize: 10.5,
 		fontFamily: FontFamily.bold,
 		color: Palette.primary,
+	},
+	valueBadgeCompact: {
+		paddingHorizontal: 5,
+		paddingVertical: 1,
+		maxWidth: 64,
+	},
+	valueTextCompact: {
+		fontSize: 9.5,
 	},
 });

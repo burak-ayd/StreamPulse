@@ -62,7 +62,13 @@ export default function ContentPeekMenu({
 	);
 }
 
-export function ContentMenuBody({ spec, close, autoFocus = false, width }) {
+export function ContentMenuBody({
+	spec,
+	close,
+	autoFocus = false,
+	width,
+	firstRowRef,
+}) {
 	const { item, platformName, onPlay, onDetails } = spec;
 	const router = useRouter();
 	const { toast } = useFeedback();
@@ -410,6 +416,7 @@ export function ContentMenuBody({ spec, close, autoFocus = false, width }) {
 				pressed.onPress?.();
 			}}
 			autoFocusFirst={autoFocus}
+			firstRowRef={firstRowRef}
 		/>
 	);
 }

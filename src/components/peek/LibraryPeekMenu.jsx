@@ -45,7 +45,13 @@ export default function LibraryPeekMenu({ item, onChanged, children }) {
 	);
 }
 
-export function LibraryMenuBody({ spec, close, autoFocus = false, width }) {
+export function LibraryMenuBody({
+	spec,
+	close,
+	autoFocus = false,
+	width,
+	firstRowRef,
+}) {
 	const { item, onChanged } = spec;
 	const { toast } = useFeedback();
 	const { statusOf, isFavorite } = useLibraryStatus();
@@ -112,6 +118,7 @@ export function LibraryMenuBody({ spec, close, autoFocus = false, width }) {
 			items={items}
 			width={width}
 			autoFocusFirst={autoFocus}
+			firstRowRef={firstRowRef}
 			onItemPress={(pressed) => {
 				close?.();
 				pressed.onPress?.();
