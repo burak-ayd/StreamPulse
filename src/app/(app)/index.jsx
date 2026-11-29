@@ -36,14 +36,12 @@ import BottomNavigation from "@components/BottomNavigation";
 import { useFocusCentering } from "@/hooks/useFocusCentering";
 import { useNavLayout } from "@/hooks/useNavLayout";
 import { useScrollMemory } from "@/hooks/useScrollMemory";
-import { clearScreenMemory } from "@/utils/scrollMemory";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TVPressable from "@/components/common/TVPressable";
 import { FlashList } from "@shopify/flash-list";
 import {
-	AppState,
 	BackHandler,
 	Platform,
 	RefreshControl,
@@ -110,22 +108,10 @@ export default function Index() {
 	}, [isPlatformModalVisible]);
 
 	/*
-	 * Temiz yeniden başlatma — listeyi en başa getir.
-	 *
-	 * Kullanıcı geri tuşuyla çıkıp uygulamayı yeniden açtığında süreç
-	 * ayakta kalıyor: JS belleği (scroll memory) ve React state yaşıyor,
-	 * ekran "kaldığı yerden" açılıyordu. Arka plandan öne gelindiğinde
-	 * hem kaydırma belleği silinir hem liste 0'a çekilir.
-	 *
-	 * ⚠️ Önceki durum REF'te tutulur: `AppState.currentState` olay
-	 * gönderildiğinde çoktan yeni değere dönmüş oluyor, o yüzden
-	 * `currentState === "background"` koşulu hiç tutmuyordu.
-	 */
-	const appStateRef = useRef(AppState.currentState);
-
-	/*
-	 * ⚠️ Bu effect `homeListRef`'ten SONRA tanımlanır (aşağıda): React
-	 * Compiler, hook kimliği oluşmadan ref'e erişilmesini reddediyor.
+	 * ⚠️ Uygulama arka plandan öne geldiğinde liste ARTIK başa sarılmaz
+	 * (kullanıcı: "en aşağı indikten sonra... ana sayfanın başına atıyor,
+	 * bu olmamalı"). Ekran mount durumunda kaldığı için kaydırma konumu ve
+	 * odak kendiliğinden korunur; ayrıca bir "sıfırlama"ya gerek yok.
 	 */
 
 	const isNoneMode =
@@ -679,21 +665,6 @@ export default function Index() {
 	const { listRef: homeListRef, handleItemFocus: centerRowOnScreen } =
 		useFocusCentering({ getOffset: getHomeOffset });
 
-	useEffect(() => {
-		const subscription = AppState.addEventListener("change", (nextState) => {
-			const prev = appStateRef.current;
-			appStateRef.current = nextState;
-			if (prev !== "background" || nextState !== "active") return;
-
-			clearScreenMemory();
-			homeListRef.current?.scrollToOffset({
-				offset: 0,
-				animated: false,
-			});
-		});
-		return () => subscription.remove();
-	}, [homeListRef]);
-
 	const handleRowFocused = useCallback(
 		(rowIndex) => {
 			if (Platform.isTV) {
@@ -720,6 +691,13 @@ export default function Index() {
 				onRowFocused={handleRowFocused}
 				// Offset hesabı için satır yüksekliği ölçümü.
 				onRowMeasured={handleRowMeasured}
+				// Listenin EN SON satırı: aşağı basış odak kaçışını engeller
+				// (odak kaybolunca bir sonraki tuş ana sayfayı başa sarıyordu).
+				// Yalnız TV: dokunmatik tablette aşağı odak alt sekmelere gider.
+				isLastRow={
+					Platform.isTV &&
+					rowIndex === visibleCategories.length - 1
+				}
 			/>
 		),
 		[
@@ -729,6 +707,7 @@ export default function Index() {
 			isSideRail,
 			handleRowFocused,
 			handleRowMeasured,
+			visibleCategories.length,
 		],
 	);
 

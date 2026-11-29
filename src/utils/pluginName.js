@@ -72,3 +72,31 @@ function fixPluginValue(plugin) {
 export function normalizePluginValue(plugin) {
 	return resolvePluginName({ plugin }) || plugin || null;
 }
+
+/**
+ * Spor eklentisi mi? (ArdaSpor, MahsunSports, PapazSports, SelcukSports...)
+ *
+ * Backend eklenti listesinde tür alanı yok: canlı maç/kanal siteleri
+ * yalnızca ad ve açıklamadaki "spor/sport" ile ayırt edilebiliyor.
+ * Bu eklentiler aramada KULLANILMAZ — film/dizi katalogları yok.
+ *
+ * @param {{name?: string, description?: string}|null} plugin
+ */
+export function isSportPlugin(plugin) {
+	if (!plugin) return false;
+	const metin = `${plugin.name || ""} ${plugin.description || ""}`;
+	return /spor|sport/i.test(metin);
+}
+
+/**
+ * Eklenti listesinden ARAMAYA UYGUN kaynak adları: spor eklentileri hariç.
+ * Arama ekranı (ön filtre) ve arama isteği aynı listeyi kullanır.
+ *
+ * @param {Array<{name?: string, description?: string}>} list
+ * @returns {string[]}
+ */
+export function contentPluginNames(list) {
+	return (Array.isArray(list) ? list : [])
+		.filter((p) => p?.name && !isSportPlugin(p))
+		.map((p) => p.name);
+}

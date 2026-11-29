@@ -130,6 +130,11 @@ function CategoryCard({
 	 */
 	onFocus,
 	onBlur,
+	/**
+	 * Sıradaki satır yoksa (ana sayfanın son satırı) aşağı basışı yutar —
+	 * bkz. `TVPressable.trapFocusDown`.
+	 */
+	trapFocusDown = false,
 }) {
 	const isRow = variant === "row";
 	const rawPosterUri = posterOf(item);
@@ -194,6 +199,7 @@ function CategoryCard({
 			focusedStyle={null}
 			onPress={onPress}
 			onLongPress={onLongPress}
+			trapFocusDown={trapFocusDown}
 			onFocus={() => {
 				focus.set(withSpring(1, FOCUS_SPRING));
 				onFocus?.();

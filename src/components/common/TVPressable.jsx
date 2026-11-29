@@ -1,5 +1,11 @@
 import React, { forwardRef, useEffect, useRef, useState } from "react";
-import { DeviceEventEmitter, Platform, Pressable, StyleSheet } from "react-native";
+import {
+	DeviceEventEmitter,
+	Platform,
+	Pressable,
+	StyleSheet,
+	findNodeHandle,
+} from "react-native";
 
 import { Palette } from "@/constants/theme";
 
@@ -98,6 +104,18 @@ const TVPressable = forwardRef(function TVPressable(
 		nextFocusLeft,
 		nextFocusRight,
 		/**
+		 * AŞAĞI yönünde odak kaçışını engeller: `nextFocusDown` düğmenin
+		 * KENDİ view kimliğine bağlanır.
+		 *
+		 * ⚠️ Neden gerekli (kullanıcı: "en aşağı indikten sonra odak
+		 * kayboluyor, geri geldiğinde ana sayfanın başına atıyor"): İçeriğin
+		 * EN SONUNDA aşağı yönde odaklanacak bir öğe yoktur; Android'in
+		 * odak arayıcısı aday bulamayınca odak düşer ve sonraki tuş
+		 * basışında ilk odaklanabilir öğe (satır 0) odaklanır — liste başa
+		 * sarar. Kendine işaret eden `nextFocusDown` aşağı basışı yutar.
+		 */
+		trapFocusDown = false,
+		/**
 		 * `false` → dokunuş bırakılana kadar başka bir görünüm bu
 		 * düğmenin responder'ını ALAMAZ.
 		 *
@@ -130,6 +148,20 @@ const TVPressable = forwardRef(function TVPressable(
 ) {
 	const [isFocused, setIsFocused] = useState(false);
 	const isTV = Platform.isTV;
+
+	/*
+	 * `trapFocusDown`: kendi native view kimliğimiz. Mount'tan sonra bir kez
+	 * çözülür; `findNodeHandle` bu RN sürümünde hâlâ çalışıyor (bkz.
+	 * `context/TVFocusContext`).
+	 */
+	const selfRef = useRef(null);
+	const [selfTag, setSelfTag] = useState(null);
+
+	useEffect(() => {
+		if (!trapFocusDown) return;
+		const tag = findNodeHandle(selfRef.current);
+		if (tag != null) setSelfTag(tag);
+	}, [trapFocusDown]);
 
 	const longPressTimerRef = useRef(null);
 	const keyHeldRef = useRef(false);
@@ -206,12 +238,16 @@ const TVPressable = forwardRef(function TVPressable(
 
 	return (
 		<Pressable
-			ref={ref}
+			ref={(node) => {
+				selfRef.current = node;
+				if (typeof ref === "function") ref(node);
+				else if (ref) ref.current = node;
+			}}
 			focusable={!disabled}
 			hasTVPreferredFocus={isTV && autoFocus}
 			disabled={disabled}
 			nextFocusUp={nextFocusUp}
-			nextFocusDown={nextFocusDown}
+			nextFocusDown={trapFocusDown ? (selfTag ?? undefined) : nextFocusDown}
 			nextFocusLeft={nextFocusLeft}
 			nextFocusRight={nextFocusRight}
 			onFocus={(e) => {
@@ -267,7 +303,7 @@ const styles = StyleSheet.create({
 	// kendi `focusedStyle` verirse kendi ölçeği uygulanır.)
 	defaultFocused: {
 		borderColor: Palette.primary,
-		borderWidth: 2,
+		borderWidth: 3,
 	},
 	defaultPressed: {
 		opacity: 0.85,

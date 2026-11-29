@@ -3,13 +3,10 @@ import TVPressable from "@/components/common/TVPressable";
 import LibraryItemPeekMenu from "@/components/peek/LibraryItemPeekMenu";
 import AppPeekMenu from "@/components/peek/AppPeekMenu";
 import { useAppMenu } from "@/components/peek/AppMenuProvider";
-import { LIST_LABELS, libraryMenuItems } from "@/components/peek/libraryItems";
-import { useLibraryStatus } from "@/context/LibraryStatusContext";
 import BottomSheetModal from "@/components/modal/Bottomsheetmodal";
 import { FontFamily, Palette } from "@/constants/theme";
 import { useNavLayout } from "@/hooks/useNavLayout";
-import { fetchPluginDetail } from "@/services/api";
-import { canonicalType, isSeriesContent } from "@/utils/mediaType";
+import { canonicalType } from "@/utils/mediaType";
 import {
 	getContinueWatching,
 	getEpisodeKey,
@@ -28,7 +25,6 @@ import {
 	toggleWatchlist,
 } from "@/utils/storage";
 import { useReactiveData } from "@/utils/storageListener";
-import { localMediaExists } from "@/utils/localPlayback";
 import { normalizePluginValue } from "@/utils/pluginName";
 import { useTvMetrics } from "@/utils/tvMetrics";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
@@ -36,7 +32,6 @@ import Image from "@/components/common/SmartImage";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import {
-	ActivityIndicator,
 	BackHandler,
 	FlatList,
 	Platform,
@@ -70,9 +65,9 @@ function cardWidthFor(screenWidth, numColumns) {
  * Bir kartın okunabilir en küçük genişliği (sütun hesabı için).
  * Alt sınır 2 sütun (dar telefon), üst sınır 6 sütun (geniş ekran).
  *
- * 190 → 150 → 140 → 130 (TV geri bildirimi): sağdaki Hızlı İşlemler paneli
- * ızgaradan yer aldığı için kart genişliği kısıtlı; 130 ile TV'de tasarımdaki
- * gibi 4 sütun çıkar. Telefon dikeyde sonuç değişmez (2 sütun).
+ * 190 → 150 → 140 → 130 (TV geri bildirimi): sağdaki "Hızlı İşlemler"
+ * paneli kaldırıldı, ızgara kutunun tamamını kullanır. Alt sınır 130
+ * kaldı: sütun sayısı üst sınırı (6) zaten geniş ekranda doluyor.
  */
 const MIN_CARD_WIDTH = 130;
 
@@ -172,8 +167,7 @@ export default function LibraryScreen() {
 	 * iki kart, ekranın iki ucunu dolduruyor, ortası bomboştu (sütun
 	 * sayısı ve kart genişliği aşağıda bu kutudan türetilir).
 	 */
-	const { sp, contentMaxWidth, width: screenWidth, isTV, isLarge } =
-		useTvMetrics();
+	const { sp, contentMaxWidth, width: screenWidth, isTV } = useTvMetrics();
 
 	/**
 	 * Kitaplık kutusu: daraltılmış içerik sütunu varsa o, yoksa ekran.
@@ -181,13 +175,10 @@ export default function LibraryScreen() {
 	const boxWidth = contentMaxWidth ?? screenWidth;
 
 	/**
-	 * Hızlı İşlemler paneli — yalnız TV ve geniş ekran (tablet yatay).
-	 * Panel sağda sabit genişlikte durur, ızgara kalan alana sığar.
+	 * Izgara tüm kutuyu kullanır: TV/tablet için sağdaki "Hızlı İşlemler"
+	 * paneli kaldırıldı (kullanıcı isteği), dolayısıyla genişlik kırpılmaz.
 	 */
-	const showQuickActions = isTV || isLarge;
-	const panelWidth = Math.min(sp(340), Math.round(boxWidth * 0.26));
-	const gridWidth =
-		boxWidth - (showQuickActions ? panelWidth + PADDING_HORIZONTAL : 0);
+	const gridWidth = boxWidth;
 
 	// Durum Sekmeleri (Beklemede ve Bırakıldı kaldırıldı)
 	const [activeTab, setActiveTab] = useState("watching"); // 'watching' | 'completed' | 'planned' | 'favorites'
@@ -203,8 +194,6 @@ export default function LibraryScreen() {
 	// Seçim modu (Düzenle): kart basışı seçer, alttaki çubuk toplu eylem sunar.
 	const [isSelectionMode, setIsSelectionMode] = useState(false);
 	const [selectedIds, setSelectedIds] = useState(() => new Set());
-	// Hızlı İşlemler paneli odaklanan kartı izler.
-	const [focusedItemId, setFocusedItemId] = useState(null);
 
 	/**
 	 * Sütun sayısı SABİT DEĞİL (eskiden `isTV ? 4 : 2`).
@@ -240,9 +229,8 @@ export default function LibraryScreen() {
 	 */
 	const cardWidth = cardWidthFor(gridWidth, columns);
 
-	// Peek menüleri: durum/favori satırları ortak sağlayıcıdan okunur.
+	// TV seçim çubuğu "Listeye Taşı" menüsü merkezî panelde açılır.
 	const { open: openAppMenu } = useAppMenu();
-	const { statusOf, isFavorite } = useLibraryStatus();
 
 	// Veri Listeleri
 	const [continueWatchingList, setContinueWatchingList] = useState([]);
@@ -254,7 +242,6 @@ export default function LibraryScreen() {
 	// filtresi; izlenme verisi silinmez (bkz. storage.hideLibraryItem).
 	const [hiddenItems, setHiddenItems] = useState([]);
 	const [activePlatformName, setActivePlatformName] = useState(null);
-	const [playingItemId, setPlayingItemId] = useState(null);
 
 	// Android TV Kumanda Geri Tuşu: Açık modal varsa kapat; önceki ekran varsa ona dön, yoksa ana sayfa
 	useFocusEffect(
@@ -650,15 +637,6 @@ export default function LibraryScreen() {
 		[rawTabItems],
 	);
 
-	/* Hızlı İşlemler: odaklanan kart listeden düştüyse ilk karta döner. */
-	const quickActionItem = useMemo(() => {
-		if (displayedItems.length === 0) return null;
-		return (
-			displayedItems.find((i) => itemKey(i) === focusedItemId) ||
-			displayedItems[0]
-		);
-	}, [displayedItems, focusedItemId]);
-
 	// ── Seçim modu ───────────────────────────────────────────────────
 	const selectedItems = displayedItems.filter((i) =>
 		selectedIds.has(itemKey(i)),
@@ -770,274 +748,6 @@ export default function LibraryScreen() {
 		}
 	};
 
-	const handleMarkWatched = async (item) => {
-		if (!item) return;
-		try {
-			await markContentCompleted(item);
-			await loadLibraryData();
-		} catch (error) {
-			console.error("İzlendi işaretleme hatası:", error);
-		}
-	};
-
-	// Liste menüsü (TV hızlı işlemler paneli): durum + favori + izlendi.
-	const buildLibraryMenuItems = (item) => {
-		if (!item) return [];
-		const status = statusOf(item);
-		const fav = isFavorite(item);
-		return [
-			{
-				key: "header",
-				type: "header",
-				title: item.title || "İçerik",
-				subtitle: `Durum: ${status ? LIST_LABELS[status] : "Listede değil"}`,
-				posterUri:
-					item.poster ||
-					item.poster_url ||
-					item.image ||
-					item.backdrop_url ||
-					null,
-			},
-			...libraryMenuItems({
-				status,
-				isFavorite: fav,
-				onStatus: async (target) => {
-					try {
-						await setContentLibraryList(item, target);
-						await loadLibraryData();
-					} catch (e) {
-						console.error("Liste taşınamadı:", e);
-					}
-				},
-				onFavorite: async () => {
-					try {
-						await toggleFavorite(item);
-						await loadLibraryData();
-					} catch (e) {
-						console.error("Favori değiştirilemedi:", e);
-					}
-				},
-			}),
-			{
-				key: "watched",
-				title: "İzlendi Olarak İşaretle",
-				icon: "checkmark-done",
-				onPress: () => handleMarkWatched(item),
-			},
-		];
-	};
-
-	const openLibraryStatusMenu = (item) => {
-		if (!isTV) return;
-		openAppMenu({ items: buildLibraryMenuItems(item) });
-	};
-
-	// Oynatıcıyı Başlat
-	const handlePlayItem = async (item) => {
-		if (!item) return;
-
-		/*
-		 * Yerel indirme kaydı: dosya cihazda yoksa (silinmiş ya da başka bir
-		 * cihazda indirilmiş — indirmeler cihaza özeldir) oynatma yerine
-		 * çevrimiçi detay sayfasına düş.
-		 */
-		if (item.url && !(await localMediaExists(item.url))) {
-			handleOpenDetails(item);
-			return;
-		}
-
-		// Tek kaynak: `utils/mediaType.js` (bkz. o dosyanın başlığı).
-		// Eskiden buradaki zincir `content_type`'ı ÖNCE okuyordu ve
-		// `completedEpisodesCount`/`season` gibi alanlara bakıyordu.
-		const isDizi = isSeriesContent(item);
-
-		let resolvedPlugin = item.plugin || activePlatformName;
-		if (!resolvedPlugin) {
-			try {
-				const activePlat = await getSelectedPlatform();
-				resolvedPlugin = activePlat?.name || "hdfilmcehennemi";
-			} catch {
-				resolvedPlugin = "hdfilmcehennemi";
-			}
-		}
-
-		// 1. Zaten tekil bir bölüm ise (İzleniyor sekmesindeki devam eden bölüm)
-		if (
-			item.type === "episode" &&
-			item.url &&
-			item.season &&
-			item.episode
-		) {
-			router.push({
-				pathname: "/player",
-				params: {
-					url: item.url,
-					title: item.seriesTitle || item.title || "Dizi",
-					subtitle: `${item.season}. Sezon ${item.episode}. Bölüm${item.episodeTitle ? ` - ${item.episodeTitle}` : ""}`,
-					poster: item.poster || item.poster_url || item.image,
-					id: item.id || item.url,
-					type: "episode",
-					seriesId: item.seriesId,
-					seriesUrl: item.seriesUrl || item.seriesId,
-					seriesTitle: item.seriesTitle || item.title,
-					season: item.season,
-					episode: item.episode,
-					episodeTitle: item.episodeTitle,
-					totalEpisodes:
-						item.totalEpisodes || item.totalEpisodesCount,
-					currentTime: item.currentTime || 0,
-					plugin: resolvedPlugin,
-					nextEpisode: item.nextEpisode
-						? typeof item.nextEpisode === "string"
-							? item.nextEpisode
-							: JSON.stringify(item.nextEpisode)
-						: undefined,
-				},
-			});
-			return;
-		}
-
-		// 2. Dizi ise (Planlanan, Favoriler, Tamamlanan veya genel dizi kartı):
-		// İlk bölümden başlat (1. Sezon 1. Bölüm)
-		if (isDizi) {
-			const seriesUrl =
-				item.seriesUrl ||
-				item.url ||
-				(String(item.id).startsWith("http") ? item.id : null);
-
-			if (!seriesUrl) {
-				handleOpenDetails(item);
-				return;
-			}
-
-			const itemIdKey = item.id || item.url;
-			try {
-				setPlayingItemId(itemIdKey);
-				// Bölüm listesini almak için plugin detayını çek
-				let detail = item;
-				if (!detail.seasons) {
-					const res = await fetchPluginDetail(
-						resolvedPlugin,
-						seriesUrl,
-					);
-					if (res) {
-						detail = res;
-					}
-				}
-
-				const seasons = detail?.seasons;
-				if (seasons && typeof seasons === "object") {
-					const seasonKeys = Object.keys(seasons).sort(
-						(a, b) => Number(a) - Number(b),
-					);
-					const firstSeasonKey = seasonKeys[0] || "1";
-					const firstEpList = seasons[firstSeasonKey];
-					if (Array.isArray(firstEpList) && firstEpList.length > 0) {
-						const firstEp = firstEpList[0];
-						const nextEp = firstEpList[1]
-							? {
-									id: firstEpList[1].id || firstEpList[1].url,
-									url: firstEpList[1].url,
-									title: firstEpList[1].title,
-									season: Number(firstSeasonKey),
-									episode: Number(
-										firstEpList[1].episode ||
-											firstEpList[1].episode_number ||
-											2,
-									),
-									poster:
-										firstEpList[1].poster ||
-										item.poster ||
-										item.poster_url,
-								}
-							: undefined;
-
-						let totalEpCount = 0;
-						seasonKeys.forEach((k) => {
-							if (Array.isArray(seasons[k])) {
-								totalEpCount += seasons[k].length;
-							}
-						});
-
-						if (firstEp?.url) {
-							router.push({
-								pathname: "/player",
-								params: {
-									url: firstEp.url,
-									title:
-										item.title ||
-										detail?.title ||
-										item.seriesTitle ||
-										"Dizi",
-									subtitle: `${firstSeasonKey}. Sezon ${firstEp.episode || 1}. Bölüm${firstEp.title ? ` - ${firstEp.title}` : ""}`,
-									poster:
-										firstEp.poster ||
-										item.poster ||
-										item.poster_url ||
-										item.image,
-									id:
-										firstEp.url ||
-										`${seriesUrl}_s${firstSeasonKey}_e${firstEp.episode || 1}`,
-									type: "episode",
-									seriesId:
-										item.seriesId || seriesUrl || item.id,
-									seriesUrl: seriesUrl,
-									seriesTitle:
-										item.title ||
-										detail?.title ||
-										item.seriesTitle,
-									season: Number(firstSeasonKey),
-									episode: Number(firstEp.episode || 1),
-									episodeTitle: firstEp.title || "",
-									totalEpisodes:
-										totalEpCount ||
-										item.totalEpisodes ||
-										item.totalEpisodesCount,
-									plugin: resolvedPlugin,
-									nextEpisode: nextEp
-										? JSON.stringify(nextEp)
-										: undefined,
-								},
-							});
-							return;
-						}
-					}
-				}
-
-				// Eğer sezon/bölüm bulunamadıysa detay sayfasına yönlendir
-				handleOpenDetails(item);
-			} catch (err) {
-				console.error("Dizi ilk bölümü başlatılırken hata:", err);
-				handleOpenDetails(item);
-			} finally {
-				setPlayingItemId(null);
-			}
-			return;
-		}
-
-		// 3. Film için: Oynatılabilir url varsa oynat, yoksa detay sayfasına git
-		const targetUrl =
-			item.url || (String(item.id).startsWith("http") ? item.id : null);
-		if (!targetUrl) {
-			handleOpenDetails(item);
-			return;
-		}
-
-		router.push({
-			pathname: "/player",
-			params: {
-				url: targetUrl,
-				title: item.title || "Film",
-				subtitle: item.tagline || item.overview || "",
-				poster: item.poster || item.poster_url || item.image,
-				id: item.id || targetUrl,
-				type: "movie",
-				currentTime: item.currentTime || 0,
-				plugin: resolvedPlugin,
-			},
-		});
-	};
-
 	// Detay Sayfasına Yönlendir
 	// Detay Sayfasına Yönlendir
 	const handleOpenDetails = (item) => {
@@ -1136,7 +846,6 @@ export default function LibraryScreen() {
 			selected={selectedIds.has(itemKey(item))}
 			onPress={() => handleCardPress(item)}
 			onLongPress={() => handleCardLongPress(item)}
-			onFocus={() => setFocusedItemId(itemKey(item))}
 			onMore={() => {}}
 			wrapMore={(renderButton) => (
 				<LibraryItemPeekMenu
@@ -1159,7 +868,6 @@ export default function LibraryScreen() {
 			selected={selectedIds.has(itemKey(item))}
 			onPress={() => handleCardPress(item)}
 			onLongPress={() => handleCardLongPress(item)}
-			onFocus={() => setFocusedItemId(itemKey(item))}
 			onMore={() => {}}
 			wrapMore={(renderButton) => (
 				<LibraryItemPeekMenu
@@ -1250,170 +958,6 @@ export default function LibraryScreen() {
 		</View>
 	);
 
-	// Hızlı İşlemler paneli (TV / tablet yatay)
-	const renderQuickActions = () => {
-		const item = quickActionItem;
-		if (!item) return null;
-		const m = cardMeta(item);
-		const playing = playingItemId === itemKey(item);
-
-		// Panel satırları — tasarımdaki sıra: çıkar → taşı → izlendi → detay.
-		const rows = [
-			{
-				key: "remove",
-				icon: "remove-circle-outline",
-				label: "Listeden Çıkar",
-				onPress: () => handleRemoveItem(item),
-				danger: true,
-			},
-			{
-				key: "move",
-				icon: "folder-open-outline",
-				label: "Başka Listeye Taşı",
-				onPress: () => openLibraryStatusMenu(item),
-			},
-			{
-				key: "watched",
-				icon: "checkmark-done",
-				label: "İzlendi Olarak İşaretle",
-				onPress: () => handleMarkWatched(item),
-			},
-			{
-				key: "details",
-				icon: "information-circle-outline",
-				label: "Detay Sayfasına Git",
-				onPress: () => handleOpenDetails(item),
-			},
-		];
-
-		return (
-			<View
-				style={[
-					styles.panel,
-					{
-						width: panelWidth,
-						borderRadius: sp(16),
-						padding: sp(12),
-						gap: sp(4),
-						marginRight: PADDING_HORIZONTAL,
-					},
-				]}>
-				<View style={[styles.panelHeaderRow, { gap: sp(8) }]}>
-					<Text style={[styles.panelTitle, { fontSize: sp(13) }]}>
-						Hızlı İşlemler
-					</Text>
-					<View
-						style={[
-							styles.panelPlugin,
-							{
-								borderRadius: sp(8),
-								paddingHorizontal: sp(6),
-								paddingVertical: sp(1),
-							},
-						]}>
-						<Text
-							numberOfLines={1}
-							style={[
-								styles.panelPluginText,
-								{ fontSize: sp(9) },
-							]}>
-							{m.title}
-						</Text>
-					</View>
-				</View>
-
-				<TVPressable
-					onPress={() => handlePlayItem(item)}
-					disabled={playing}
-					activeOpacity={0.85}
-					style={({ focused }) => [
-						styles.panelPrimaryButton,
-						{
-							height: sp(40),
-							borderRadius: sp(20),
-							gap: sp(8),
-							marginVertical: sp(4),
-						},
-						focused && styles.focusRing,
-					]}>
-					{playing ? (
-						<ActivityIndicator
-							size="small"
-							color={Palette.onPrimaryContainer}
-						/>
-					) : (
-						<Ionicons
-							name="play"
-							size={sp(15)}
-							color={Palette.onPrimaryContainer}
-						/>
-					)}
-					<Text
-						numberOfLines={1}
-						style={[styles.panelPrimaryText, { fontSize: sp(12) }]}>
-						Oynatmaya Devam Et
-					</Text>
-				</TVPressable>
-
-				{rows.map((row) => {
-					const button = (onPress) => (
-						<TVPressable
-							key={row.key}
-							onPress={onPress}
-							disabled={!onPress}
-							activeOpacity={0.75}
-							style={({ focused }) => [
-								styles.panelGhostButton,
-								{
-									paddingVertical: sp(5),
-									paddingHorizontal: sp(6),
-									borderRadius: sp(10),
-									gap: sp(8),
-								},
-								focused && styles.focusRing,
-							]}>
-							<Ionicons
-								name={row.icon}
-								size={sp(14)}
-								color={
-									row.danger
-										? Palette.error
-										: Palette.onSurface
-								}
-							/>
-							<Text
-								numberOfLines={1}
-								style={[
-									styles.panelGhostText,
-									{ fontSize: sp(12) },
-								]}>
-								{row.label}
-							</Text>
-						</TVPressable>
-					);
-
-					if (row.key !== "move") return button(row.onPress);
-
-					const menuItems = buildLibraryMenuItems(item);
-					return (
-						<AppPeekMenu
-							key={row.key}
-							items={menuItems}
-							activateOn="tap">
-							{button(
-								isTV
-									? () =>
-											openAppMenu({
-												items: menuItems,
-											})
-									: undefined,
-							)}
-						</AppPeekMenu>
-					);
-				})}
-			</View>
-		);
-	};
 
 	// Seçim çubuğu (telefon/tablet: altta, gezinme çubuğunun üstünde)
 	const renderSelectionBar = () => {
@@ -1888,10 +1432,9 @@ export default function LibraryScreen() {
 						/>
 					</View>
 
-					{/* 5-6. İÇERİK: sol sütun (bölüm başlığı + ızgara) + sağda Hızlı İşlemler.
-					    Panel bölüm başlığı hizasından başlar; ızgaranın altından
-					    başlayınca ekranın altına taşıyordu. */}
-					<View style={[styles.contentRow, { gap: PADDING_HORIZONTAL }]}>
+					{/* 5-6. İÇERİK: bölüm başlığı + ızgara. (TV/tablet "Hızlı İşlemler"
+					    paneli kaldırıldı: ızgara kutunun tamamını kullanır.) */}
+					<View style={styles.contentRow}>
 						<View style={styles.contentColumn}>
 							<View
 								style={[
@@ -1975,7 +1518,6 @@ export default function LibraryScreen() {
 								removeClippedSubviews={false}
 							/>
 						</View>
-						{showQuickActions ? renderQuickActions() : null}
 					</View>
 
 					{/* 7. SEÇİM ÇUBUĞU */}
@@ -2704,55 +2246,6 @@ const styles = StyleSheet.create({
 	rowMeta: {
 		color: Palette.onSurfaceVariant,
 		fontFamily: FontFamily.medium,
-	},
-
-	/* Hızlı İşlemler paneli */
-	panel: {
-		alignSelf: "flex-start",
-		backgroundColor: Palette.surfaceLow,
-		borderWidth: 1,
-		borderColor: "rgba(229, 225, 228, 0.08)",
-	},
-	panelHeaderRow: {
-		flexDirection: "row",
-		alignItems: "center",
-		justifyContent: "space-between",
-	},
-	panelTitle: {
-		color: Palette.onSurface,
-		fontFamily: FontFamily.bold,
-		flexShrink: 0,
-	},
-	panelPlugin: {
-		backgroundColor: "rgba(192, 193, 255, 0.14)",
-		flexShrink: 1,
-		minWidth: 0,
-	},
-	panelPluginText: {
-		color: Palette.primary,
-		fontFamily: FontFamily.semiBold,
-		letterSpacing: 0.4,
-		textTransform: "uppercase",
-	},
-	panelPrimaryButton: {
-		flexDirection: "row",
-		alignItems: "center",
-		justifyContent: "center",
-		backgroundColor: Palette.primaryContainer,
-	},
-	panelPrimaryText: {
-		color: Palette.onPrimaryContainer,
-		fontFamily: FontFamily.bold,
-		flexShrink: 1,
-	},
-	panelGhostButton: {
-		flexDirection: "row",
-		alignItems: "center",
-	},
-	panelGhostText: {
-		color: Palette.onSurface,
-		fontFamily: FontFamily.medium,
-		flexShrink: 1,
 	},
 
 	/* Seçim çubuğu */

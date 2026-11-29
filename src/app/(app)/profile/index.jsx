@@ -475,7 +475,10 @@ export default function ProfileScreen() {
 				wide={twoPane}
 			/>
 
-			<ProfileQuickAccess items={quickItems} />
+			{/* Hızlı Erişim listesi TV ve tablet (yatay/geniş) yerleşiminde
+			    GÖSTERİLMEZ — kullanıcı isteği: bu düzenlerdeki hızlı erişim
+			    menüsü kaldırıldı. Dikey/telefon düzeni değişmedi. */}
+			{twoPane ? null : <ProfileQuickAccess items={quickItems} />}
 
 			<AccountAction
 				isLoggedIn={isLoggedIn}

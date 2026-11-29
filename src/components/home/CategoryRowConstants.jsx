@@ -16,10 +16,11 @@ import { StyleSheet, Text, View } from "react-native";
  * Satır sonu "Tümünü İncele" kutusu (sorun 1).
  * Netflix/Prime Video tarzı satır sonu navigasyon butonu.
  */
-function SeeAllTile({ onPress }) {
+function SeeAllTile({ onPress, trapFocusDown = false }) {
 	return (
 		<TVPressable
 			onPress={onPress}
+			trapFocusDown={trapFocusDown}
 			style={styles.seeAllTile}
 			focusedStyle={styles.seeAllTileFocused}
 			accessibilityLabel="Kategorinin tümünü göster">

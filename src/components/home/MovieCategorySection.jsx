@@ -81,6 +81,8 @@ function MovieCategorySection({
   onRowMeasured,
   /** Sol ray bulunan düzenlerde (TV / yatay tablet) satır sonu kutusu. */
   showSeeAllTile = false,
+  /** Ana sayfanın son satırı: aşağı odak kaçışını engeller. */
+  isLastRow = false,
 }) {
   const initialCached = getCachedCategoryMovies(platformName, category?.url, 1);
   const [movies, setMovies] = useState(initialCached || []);
@@ -173,6 +175,7 @@ function MovieCategorySection({
       onRowFocused={handleRowFocused}
       onRowMeasured={handleRowMeasured}
       showSeeAllTile={showSeeAllTile}
+      isLastRow={isLastRow}
     />
   );
 }

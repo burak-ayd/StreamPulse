@@ -518,9 +518,23 @@ export async function fetchRelatedContent(contentType, currentId) {
  * daha önce sessizce düşürülüyordu — kullanıcı "sonuçlar neden az" sorusunun
  * cevabını alamıyordu.
  *
+ * @param {string} query
+ * @param {string[]|null} [plugins] Yalnızca bu eklentilerde ara. Boş/verilmezse
+ *   backend tüm kaynakları tarar. Liste verildiğinde `/api/search` (tüm
+ *   kaynaklar) KULLANILMAZ: her eklenti tek tek çağrılır — böylece seçim
+ *   dışındaki (ör. spor) eklentilerde hiç arama yapılmaz.
  * @returns {Promise<{results: Array, durum: object|null}>}
  */
-export async function searchContent(query) {
+export async function searchContent(query, plugins = null) {
+	if (Array.isArray(plugins) && plugins.length > 0) {
+		const parcalar = await Promise.all(
+			plugins.map((name) => searchPluginContent(name, query)),
+		);
+		return {
+			results: parcalar.flatMap((p) => p.results || []),
+			durum: null,
+		};
+	}
 	try {
 		const response = await fetch(
 			`${API_BASE_URL}/api/search?q=${encodeURIComponent(query)}`,

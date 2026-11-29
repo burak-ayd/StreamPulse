@@ -36,6 +36,12 @@ export default function CategoryRowBody({
 	onRowFocused,
 	onRowMeasured,
 	showSeeAllTile,
+	/**
+	 * Ana sayfanın EN SON satırı mı? Son satırda aşağı basış odak
+	 * kaçışına yol açtığı için odak o satırda tutulur (kullanıcı:
+	 * "en aşağı indikten sonra odak kayboluyor").
+	 */
+	isLastRow = false,
 }) {
 	const categoryName = category?.name;
 
@@ -84,7 +90,12 @@ export default function CategoryRowBody({
 	const renderItem = useCallback(
 		({ item, index }) => {
 			if (item === SEE_ALL_SENTINEL) {
-				return <SeeAllTile onPress={handleSeeAll} />;
+				return (
+					<SeeAllTile
+						onPress={handleSeeAll}
+						trapFocusDown={isLastRow}
+					/>
+				);
 			}
 			return (
 				<ContentPeekMenu
@@ -96,6 +107,7 @@ export default function CategoryRowBody({
 						<CategoryCard
 							item={item}
 							variant="row"
+							trapFocusDown={isLastRow}
 							onPress={() => onMoviePress(item)}
 							onLongPress={
 								Platform.isTV
@@ -113,6 +125,7 @@ export default function CategoryRowBody({
 			onMoviePress,
 			handleCardFocus,
 			platformName,
+			isLastRow,
 		],
 	);
 

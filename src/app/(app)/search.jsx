@@ -5,14 +5,16 @@ import { useNavLayout } from "@/hooks/useNavLayout";
 import {
 	fetchPlatforms,
 	searchContent,
-	searchPluginContent,
 } from "@/services/api";
-import { normalizePluginValue } from "@/utils/pluginName";
+import {
+	normalizePluginValue,
+	contentPluginNames,
+	isSportPlugin,
+} from "@/utils/pluginName";
 import {
 	addToSearchHistory,
 	clearSearchHistory,
 	getSearchHistory,
-	getSelectedPlatform,
 	removeFromSearchHistory,
 } from "@/utils/storage";
 import { useReactiveData } from "@/utils/storageListener";
@@ -54,6 +56,14 @@ let searchMemoryCache = {
 
 // Sadece arama sonucundaki bir detay sayfasına gidilip gidilmediğini takip eden bayrak
 let isNavigatingToDetail = false;
+
+/*
+ * Eklenti (kaynak) seçimi — ARAMADAN ÖNCE belirlenir ve sekmeler arasında
+ * dolaşırken korunur. `null` = tüm içerik eklentileri (spor eklentileri
+ * daima hariç). Bu yüzden `searchMemoryCache`'in dışında tutulur: arama
+ * sıfırlansa bile kullanıcının kaynak seçimi kaybolmaz.
+ */
+let pluginSelectionCache = null;
 
 export const resetSearchMemoryCache = () => {
 	searchMemoryCache = {
@@ -142,54 +152,6 @@ const isSeriesItem = (item) =>
 	String(item?.media_type || "")
 		.toLowerCase()
 		.includes("dizi");
-
-/* ── Kapsam hapı: "Bu platform" / "Tüm platformlar" ─────────────── */
-function ScopePill({ label, active, onPress }) {
-	const { sp } = useTvMetrics();
-	return (
-		<TVPressable
-			onPress={onPress}
-			activeOpacity={0.75}
-			style={({ focused }) => [
-				styles.scopePill,
-				{
-					height: sp(34),
-					borderRadius: sp(17),
-					paddingHorizontal: sp(14),
-					gap: sp(8),
-				},
-				active ? styles.scopePillActive : styles.scopePillIdle,
-				focused && styles.focusRing,
-			]}>
-			<View
-				style={[
-					styles.scopeDot,
-					{
-						width: sp(6),
-						height: sp(6),
-						borderRadius: sp(3),
-						backgroundColor: active
-							? Palette.secondary
-							: Palette.outline,
-					},
-				]}
-			/>
-			<Text
-				numberOfLines={1}
-				style={[
-					styles.scopeText,
-					{
-						fontSize: sp(13),
-						color: active
-							? Palette.secondary
-							: Palette.onSurfaceVariant,
-					},
-				]}>
-				{label}
-			</Text>
-		</TVPressable>
-	);
-}
 
 /* ── Tür filtresi hapı: Tümü / Filmler / Diziler ────────────────── */
 function TypeChip({ label, count, active, onPress }) {
@@ -379,11 +341,6 @@ export default function SearchScreen() {
 	const params = useLocalSearchParams();
 	const scrollViewRef = useRef(null);
 
-	const [activePlugin, setActivePlugin] = useState(params?.plugin || "");
-	const [searchScope, setSearchScope] = useState(
-		params?.plugin ? "plugin" : "all",
-	);
-
 	const [searchQuery, setSearchQuery] = useState(
 		searchMemoryCache.searchQuery,
 	);
@@ -408,20 +365,19 @@ export default function SearchScreen() {
 
 	/* Yeni tasarım: tür filtresi + kaynak (eklenti) filtresi. */
 	const [typeFilter, setTypeFilter] = useState("all");
-	const [pluginFilter, setPluginFilter] = useState(null); // null = tümü
+	// null = tüm içerik eklentileri. Seçim ARAMADAN ÖNCE yapılır ve modül
+	// önbelleğinde tutulur (bkz. `pluginSelectionCache`).
+	const [pluginFilter, setPluginFilter] = useState(pluginSelectionCache);
 	const [isFilterOpen, setIsFilterOpen] = useState(false);
+	// Filtre paneli kaynak listesi: spor eklentileri HARİÇ (bir kez).
 	const [platformNames, setPlatformNames] = useState([]);
 
-	// Filtre paneli kaynak listesi: backend'in eklenti listesi (bir kez).
 	useEffect(() => {
 		let alive = true;
 		fetchPlatforms()
 			.then((list) => {
 				if (!alive) return;
-				const names = (Array.isArray(list) ? list : [])
-					.map((p) => p?.name)
-					.filter(Boolean);
-				setPlatformNames(names);
+				setPlatformNames(contentPluginNames(list));
 			})
 			.catch(() => {});
 		return () => {
@@ -436,19 +392,31 @@ export default function SearchScreen() {
 		[sourceStatus],
 	);
 
+	// Ana sayfa aramasından gelen `plugin` parametresi doğrudan kaynak
+	// seçimi olur: arama, aramadan ÖNCE o eklentiyle sınırlanır.
 	useEffect(() => {
-		if (params?.plugin) {
-			// eslint-disable-next-line react-hooks/set-state-in-effect
-			setActivePlugin(params.plugin);
-			setSearchScope("plugin");
-		} else {
-			getSelectedPlatform().then((p) => {
-				if (p && p.name && p.name !== "None") {
-					setActivePlugin(p.name);
-				}
-			});
-		}
+		if (!params?.plugin) return;
+		// Spor eklentisi aramaya dahil edilmez → kapsam da daraltılmaz.
+		if (isSportPlugin({ name: params.plugin })) return;
+		// eslint-disable-next-line react-hooks/set-state-in-effect
+		setPluginFilter(new Set([params.plugin]));
 	}, [params?.plugin]);
+
+	// Seçim modül önbelleğine effect içinde yazılır (React Compiler kuralı:
+	// render sırasında dış değişken atanamaz). Böylece sekme değişse de
+	// kullanıcının kaynak seçimi korunur.
+	useEffect(() => {
+		pluginSelectionCache = pluginFilter;
+	}, [pluginFilter]);
+
+	/* Seçili kaynaklar (aramada kullanılacak eklentiler). */
+	const selectedPlugins = useMemo(
+		() =>
+			pluginFilter
+				? platformNames.filter((name) => pluginFilter.has(name))
+				: platformNames,
+		[pluginFilter, platformNames],
+	);
 
 	/*
 	 * Geçmiş okumaları arasında sıra koruması.
@@ -509,7 +477,7 @@ export default function SearchScreen() {
 	};
 
 	// Aramayı başlatan fonksiyon (Buton, Enter veya geçmiş öğesine basınca)
-	const handleSearch = async (queryOverride, scopeOverride) => {
+	const handleSearch = async (queryOverride) => {
 		const target = (
 			typeof queryOverride === "string" ? queryOverride : searchQuery
 		).trim();
@@ -518,12 +486,8 @@ export default function SearchScreen() {
 
 		Keyboard.dismiss();
 		setSearchQuery(target);
-		setLoading(true);
 		setHasSearched(true);
 		setLastSearchedQuery(target);
-		// Yeni sorgu → kaynak filtresi sıfırlanır (eski kaynaklar bu
-		// sonuçlarda olmayabilir). Tür filtresi kullanıcının seçimidir, kalır.
-		setPluginFilter(null);
 
 		// Arama geçmişine ekle ve listeyi güncelle
 		addToSearchHistory(target).then((updated) => {
@@ -535,24 +499,33 @@ export default function SearchScreen() {
 		searchMemoryCache.lastSearchedQuery = target;
 		searchMemoryCache.hasSearched = true;
 		searchMemoryCache.scrollPosition = 0; // Yeni aramada scroll'u başa al
+		searchMemoryCache.results = [];
 
-		const targetScope = scopeOverride || searchScope;
+		// Kaynak listesi henüz gelmediyse (ekran yeni açıldı, ağ yavaş) önce
+		// onu bekle: aksi hâlde kullanıcı Enter'a basar ve hiçbir şey olmaz.
+		let kaynaklar = selectedPlugins;
+		if (kaynaklar.length === 0 && platformNames.length === 0) {
+			const list = await fetchPlatforms().catch(() => []);
+			kaynaklar = contentPluginNames(list);
+		}
+
+		// Kaynak seçimi yoksa arama yapılmaz (spor eklentileri zaten listede
+		// değil). Kullanıcı filtre panelinden en az bir kaynak seçmeli.
+		if (kaynaklar.length === 0) {
+			setResults([]);
+			setSourceStatus(null);
+			return;
+		}
+
+		setLoading(true);
 
 		try {
-			// `searchContent` / `searchPluginContent` artık
-			// `{ results, durum }` döner. `durum` yalnızca bir kaynak
-			// çöktüğünde gelir ve "neden az sonuç var" sorusunu yanıtlar.
-			let list;
-			let durum = null;
-
-			if (targetScope === "plugin" && activePlugin) {
-				({ results: list, durum } = await searchPluginContent(
-					activePlugin,
-					target,
-				));
-			} else {
-				({ results: list, durum } = await searchContent(target));
-			}
+			// Yalnızca seçili eklentilerde arama: `/api/search` tüm kaynakları
+			// taradığı için seçim varken kullanılmaz (bkz. services/api.js).
+			const { results: list, durum } = await searchContent(
+				target,
+				kaynaklar,
+			);
 
 			const sonuclar = Array.isArray(list) ? list : [];
 			setResults(sonuclar);
@@ -568,13 +541,6 @@ export default function SearchScreen() {
 			setSourceStatus(null);
 		} finally {
 			setLoading(false);
-		}
-	};
-
-	const handleScopeChange = (newScope) => {
-		setSearchScope(newScope);
-		if (searchQuery.trim().length > 0) {
-			handleSearch(searchQuery, newScope);
 		}
 	};
 
@@ -651,17 +617,10 @@ export default function SearchScreen() {
 	);
 	const filmCount = results.length - diziCount;
 
-	/* Filtre panelindeki kaynak listesi: eklentiler + sonuçlarda geçenler. */
-	const availablePlugins = useMemo(() => {
-		const names = new Set(platformNames);
-		pluginKeys.forEach((name) => names.add(name));
-		return Array.from(names);
-	}, [platformNames, pluginKeys]);
-
-	/* Görünen gruplar: tür + kaynak filtresi uygulanmış hâli. */
+	/* Görünen gruplar: tür filtresi uygulanmış hâli. Kaynak seçimi artık
+	   ARAMA anında uygulanıyor (bkz. handleSearch), sonuçta tekrar süzülmez. */
 	const visibleGroups = useMemo(() => {
 		return pluginKeys
-			.filter((name) => !pluginFilter || pluginFilter.has(name))
 			.map((name) => ({
 				plugin: name,
 				items: groupedResults[name].filter((item) =>
@@ -673,7 +632,7 @@ export default function SearchScreen() {
 				),
 			}))
 			.filter((group) => group.items.length > 0);
-	}, [pluginKeys, groupedResults, pluginFilter, typeFilter]);
+	}, [pluginKeys, groupedResults, typeFilter]);
 
 	const visibleCount = visibleGroups.reduce(
 		(acc, group) => acc + group.items.length,
@@ -682,16 +641,16 @@ export default function SearchScreen() {
 
 	/* Filtre paneli: açık kaynak sayısı. */
 	const activeFilterCount = pluginFilter
-		? pluginFilter.size
-		: availablePlugins.length;
+		? platformNames.filter((name) => pluginFilter.has(name)).length
+		: platformNames.length;
 
 	const togglePlugin = (name) => {
 		const next = pluginFilter
 			? new Set(pluginFilter)
-			: new Set(availablePlugins);
+			: new Set(platformNames);
 		if (next.has(name)) next.delete(name);
 		else next.add(name);
-		setPluginFilter(next.size === availablePlugins.length ? null : next);
+		setPluginFilter(next.size === platformNames.length ? null : next);
 	};
 
 	const resetFilters = () => {
@@ -786,11 +745,7 @@ export default function SearchScreen() {
 									styles.searchInput,
 									{ fontSize: sp(16) },
 								]}
-								placeholder={
-									searchScope === "plugin" && activePlugin
-										? `${activePlugin} içinde ara...`
-										: "Film, dizi, oyuncu veya tür ara..."
-								}
+								placeholder="Film, dizi, oyuncu veya tür ara..."
 								placeholderTextColor={Palette.outline}
 								value={searchQuery}
 								onChangeText={(text) => {
@@ -829,25 +784,58 @@ export default function SearchScreen() {
 							) : null}
 						</View>
 
-						{/* Kapsam: bu platform / tüm platformlar */}
-						<View
-							style={[
-								styles.chipRow,
-								{ marginTop: sp(12), gap: sp(8) },
-							]}>
-							{activePlugin ? (
-								<ScopePill
-									label={`Bu Platform: ${activePlugin}`}
-									active={searchScope === "plugin"}
-									onPress={() => handleScopeChange("plugin")}
-								/>
-							) : null}
-							<ScopePill
-								label="Tüm Platformlar"
-								active={searchScope === "all"}
-								onPress={() => handleScopeChange("all")}
-							/>
-						</View>
+						{/*
+						 * Kaynak (eklenti) filtresi — ARAMADAN ÖNCE.
+						 *
+						 * Arama yalnızca seçili eklentilerde yapılır. Seçim
+						 * paneli burada, arama alanının hemen altında durur;
+						 * arama yapılmadan da açılabilir.
+						 */}
+						{platformNames.length > 0 ? (
+							<View
+								style={[
+									styles.chipRow,
+									{ marginTop: sp(12), gap: sp(8) },
+								]}>
+								<TVPressable
+									onPress={() => setIsFilterOpen(true)}
+									activeOpacity={0.75}
+									accessibilityLabel="Kaynak filtreleme"
+									style={({ focused }) => [
+										styles.typeChip,
+										styles.filterButton,
+										{
+											height: sp(34),
+											borderRadius: sp(17),
+											paddingHorizontal: sp(14),
+											gap: sp(6),
+										},
+										focused && styles.focusRing,
+									]}>
+									<Ionicons
+										name="options-outline"
+										size={sp(14)}
+										color={
+											pluginFilter
+												? Palette.primary
+												: Palette.onSurfaceVariant
+										}
+									/>
+									<Text
+										style={[
+											styles.typeChipText,
+											{
+												fontSize: sp(13),
+												color: pluginFilter
+													? Palette.primary
+													: Palette.onSurfaceVariant,
+											},
+										]}>
+										{`Kaynaklar (${activeFilterCount}/${platformNames.length})`}
+									</Text>
+								</TVPressable>
+							</View>
+						) : null}
 
 						{/*
 						 * Kaynak Durumu Banner'ı
@@ -939,45 +927,6 @@ export default function SearchScreen() {
 										active={typeFilter === "dizi"}
 										onPress={() => setTypeFilter("dizi")}
 									/>
-									<TVPressable
-										onPress={() => setIsFilterOpen(true)}
-										activeOpacity={0.75}
-										accessibilityLabel="Filtreler"
-										style={({ focused }) => [
-											styles.typeChip,
-											styles.filterButton,
-											{
-												height: sp(34),
-												borderRadius: sp(17),
-												paddingHorizontal: sp(14),
-												gap: sp(6),
-											},
-											focused && styles.focusRing,
-										]}>
-										<Ionicons
-											name="options-outline"
-											size={sp(14)}
-											color={
-												pluginFilter
-													? Palette.primary
-													: Palette.onSurfaceVariant
-											}
-										/>
-										<Text
-											style={[
-												styles.typeChipText,
-												{
-													fontSize: sp(13),
-													color: pluginFilter
-														? Palette.primary
-														: Palette.onSurfaceVariant,
-												},
-											]}>
-											{pluginFilter
-												? `Filtreler (${activeFilterCount})`
-												: "Filtreler"}
-										</Text>
-									</TVPressable>
 								</View>
 							</View>
 						) : null}
@@ -1172,9 +1121,9 @@ export default function SearchScreen() {
 										styles.stateSubText,
 										{ fontSize: sp(14) },
 									]}>
-									{"“"}
-									{lastSearchedQuery}
-									{"”"} için hiçbir kaynakta içerik bulunamadı.
+									{selectedPlugins.length === 0
+										? "Kaynak seçilmedi. «Kaynaklar» filtresinden en az bir eklenti seçin."
+										: `“${lastSearchedQuery}” için seçili kaynaklarda içerik bulunamadı.`}
 								</Text>
 							</View>
 						) : null}
@@ -1302,7 +1251,7 @@ export default function SearchScreen() {
 					onClose={() => setIsFilterOpen(false)}
 					snapToHeight={0.72}
 					fitContent={false}
-					title="Filtreler"
+					title="Kaynaklar"
 					opacity={0.7}
 					handle={true}
 					closeOnBackdrop={true}
@@ -1312,7 +1261,15 @@ export default function SearchScreen() {
 							styles.filterSummary,
 							{ fontSize: sp(12), marginBottom: sp(12) },
 						]}>
-						{`${activeFilterCount} / ${availablePlugins.length} kaynak açık`}
+						{`${activeFilterCount} / ${platformNames.length} kaynak açık`}
+					</Text>
+					<Text
+						style={[
+							styles.filterSummary,
+							{ fontSize: sp(11), marginBottom: sp(12) },
+						]}>
+						Arama yalnızca seçili kaynaklarda yapılır. Spor
+						eklentileri aramaya dahil edilmez.
 					</Text>
 
 					<ScrollView
@@ -1321,7 +1278,7 @@ export default function SearchScreen() {
 							gap: sp(8),
 							paddingBottom: sp(12),
 						}}>
-						{availablePlugins.map((name, index) => (
+						{platformNames.map((name, index) => (
 							<PluginFilterRow
 								key={name}
 								name={name}
@@ -1403,22 +1360,6 @@ const styles = StyleSheet.create({
 		flexDirection: "row",
 		alignItems: "center",
 		flexWrap: "wrap",
-	},
-	scopePill: {
-		flexDirection: "row",
-		alignItems: "center",
-		maxWidth: "100%",
-	},
-	scopePillIdle: {
-		backgroundColor: Palette.surfaceLow,
-	},
-	scopePillActive: {
-		backgroundColor: "rgba(76, 215, 246, 0.12)",
-	},
-	scopeDot: {},
-	scopeText: {
-		fontFamily: FontFamily.semiBold,
-		flexShrink: 1,
 	},
 	typeChip: {
 		alignItems: "center",
