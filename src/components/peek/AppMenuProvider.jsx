@@ -9,7 +9,6 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
-	useRef,
 	useState,
 } from "react";
 import {
@@ -20,8 +19,6 @@ import {
 	ScrollView,
 	StyleSheet,
 	Text,
-	UIManager,
-	findNodeHandle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AppMenuList from "./AppMenuList";
@@ -90,7 +87,6 @@ export function AppMenuProvider({ children }) {
 
 function TVMenuPanel({ menu, onClose }) {
 	const { sp, width, height } = useTvMetrics();
-	const firstRowRef = useRef(null);
 
 	useEffect(() => {
 		if (!menu) return;
@@ -103,23 +99,6 @@ function TVMenuPanel({ menu, onClose }) {
 		);
 		return () => sub.remove();
 	}, [menu, onClose]);
-
-	// Modal açıldıktan sonra ilk satıra ODAK VER. `hasTVPreferredFocus`
-	// tek başına yeterli olmuyor: Modal/ScrollView odak isteğini yutuyor ve
-	// odak arkadaki kartta kalınca OK, menü satırı yerine kartı çalıştırıyor.
-	useEffect(() => {
-		if (!menu) return;
-		const timers = [80, 240].map((delay) =>
-			setTimeout(() => {
-				const node = firstRowRef.current;
-				const tag = node ? findNodeHandle(node) : null;
-				if (tag != null) {
-					UIManager.dispatchViewManagerCommand(tag, "requestTVFocus", []);
-				}
-			}, delay),
-		);
-		return () => timers.forEach(clearTimeout);
-	}, [menu]);
 
 	if (!menu) return null;
 
@@ -170,7 +149,6 @@ function TVMenuPanel({ menu, onClose }) {
 								{menu.render({
 									close: onClose,
 									autoFocus: true,
-									firstRowRef,
 									width: contentWidth,
 								})}
 							</ScrollView>
@@ -183,7 +161,6 @@ function TVMenuPanel({ menu, onClose }) {
 									items={menu.items}
 									onItemPress={handleItemPress}
 									autoFocusFirst
-									firstRowRef={firstRowRef}
 									width={contentWidth}
 								/>
 							</ScrollView>

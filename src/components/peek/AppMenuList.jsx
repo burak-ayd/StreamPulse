@@ -2,7 +2,9 @@ import { FontFamily, Palette } from "@/constants/theme";
 import TVPressable from "@/components/common/TVPressable";
 import Image from "@/components/common/SmartImage";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { useEffect, useState } from "react";
 import {
+	Platform,
 	StyleSheet,
 	Text,
 	View,
@@ -32,12 +34,24 @@ export default function AppMenuList({
 	onItemPress,
 	autoFocusFirst = false,
 	width,
-	firstRowRef,
 }) {
 	const { width: windowWidth } = useWindowDimensions();
 	// Menü telefon genişliğine göre ölçeklenir (Netflix tarzı geniş menü):
 	// iki kolon rahat sığsın diye ekranın %90'ı, tablette 520dp tavan.
 	const resolvedWidth = width ?? Math.min(windowWidth * 0.9, 520);
+
+	/*
+	 * TV odak: `hasTVPreferredFocus` YALNIZCA view pencereye eklendikten
+	 * sonra `true`'ya geçerse `requestFocus()` çağırır. Statik `autoFocus`
+	 * Modal açılırken uygulanıp kayboluyordu; bu yüzden ilk satır kısa bir
+	 * gecikmeyle "arm" edilir (RN TV'de programatik focus komutu kapalı).
+	 */
+	const [focusArmed, setFocusArmed] = useState(false);
+	useEffect(() => {
+		if (!autoFocusFirst || !Platform.isTV) return;
+		const timer = setTimeout(() => setFocusArmed(true), 150);
+		return () => clearTimeout(timer);
+	}, [autoFocusFirst]);
 	const renderRow = (item, index, { compact = false, autoFocus = false } = {}) => {
 		if (item.type === "header") {
 			return (
@@ -92,7 +106,6 @@ export default function AppMenuList({
 		return (
 			<TVPressable
 				key={item.key || item.title}
-				ref={autoFocus ? firstRowRef : undefined}
 				style={[
 					styles.row,
 					compact && styles.rowCompact,
@@ -109,26 +122,17 @@ export default function AppMenuList({
 				onPress={() => onItemPress?.(item)}
 				activeOpacity={0.75}>
 				{item.icon ? (
-					<View
-						style={[
-							styles.iconBox,
-							compact && styles.iconBoxCompact,
-							{
-								backgroundColor:
-									item.iconBg || "rgba(192, 193, 255, 0.12)",
-							},
-						]}>
-						<Ionicons
-							name={item.icon}
-							size={compact ? 14 : 17}
-							color={
-								item.iconColor ||
-								(item.destructive
-									? Palette.error
-									: Palette.primary)
-							}
-						/>
-					</View>
+					<Ionicons
+						name={item.icon}
+						size={compact ? 16 : 18}
+						color={
+							item.iconColor ||
+							(item.destructive
+								? Palette.error
+								: Palette.onSurfaceVariant)
+						}
+						style={styles.rowIcon}
+					/>
 				) : null}
 
 				<View style={styles.textCol}>
@@ -207,6 +211,7 @@ export default function AppMenuList({
 												compact: true,
 												autoFocus:
 													autoFocusFirst &&
+													focusArmed &&
 													groupIndex === 0 &&
 													subIndex === 0,
 											}),
@@ -218,7 +223,7 @@ export default function AppMenuList({
 					);
 				}
 				return renderRow(item, index, {
-					autoFocus: autoFocusFirst && index === 0,
+					autoFocus: autoFocusFirst && focusArmed && index === 0,
 				});
 			})}
 		</View>
@@ -351,6 +356,9 @@ const styles = StyleSheet.create({
 	rowFocusedDestructive: {
 		borderColor: Palette.error,
 		backgroundColor: "rgba(255, 180, 171, 0.16)",
+	},
+	rowIcon: {
+		marginTop: 1,
 	},
 	iconBox: {
 		width: 30,

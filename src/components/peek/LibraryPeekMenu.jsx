@@ -50,7 +50,6 @@ export function LibraryMenuBody({
 	close,
 	autoFocus = false,
 	width,
-	firstRowRef,
 }) {
 	const { item, onChanged } = spec;
 	const { toast } = useFeedback();
@@ -118,7 +117,6 @@ export function LibraryMenuBody({
 			items={items}
 			width={width}
 			autoFocusFirst={autoFocus}
-			firstRowRef={firstRowRef}
 			onItemPress={(pressed) => {
 				close?.();
 				pressed.onPress?.();

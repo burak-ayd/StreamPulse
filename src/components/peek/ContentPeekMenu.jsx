@@ -67,7 +67,6 @@ export function ContentMenuBody({
 	close,
 	autoFocus = false,
 	width,
-	firstRowRef,
 }) {
 	const { item, platformName, onPlay, onDetails } = spec;
 	const router = useRouter();
@@ -416,7 +415,6 @@ export function ContentMenuBody({
 				pressed.onPress?.();
 			}}
 			autoFocusFirst={autoFocus}
-			firstRowRef={firstRowRef}
 		/>
 	);
 }

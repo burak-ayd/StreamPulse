@@ -55,7 +55,6 @@ export function LibraryItemMenuBody({
 	close,
 	autoFocus,
 	width,
-	firstRowRef,
 }) {
 	const { item, onDetails, onRemove, activeTab } = spec;
 	const { toast } = useFeedback();
@@ -163,7 +162,6 @@ export function LibraryItemMenuBody({
 			items={items}
 			width={width}
 			autoFocusFirst={autoFocus}
-			firstRowRef={firstRowRef}
 			onItemPress={(pressed) => {
 				close?.();
 				pressed.onPress?.();
