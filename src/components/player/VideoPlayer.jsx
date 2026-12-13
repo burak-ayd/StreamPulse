@@ -707,6 +707,12 @@ export default function VideoPlayer({
 		startHideTimerRef.current?.();
 	}, []);
 
+	// Arka plan davranışı JS'te DEĞİL native katmanda (ReactExoplayerView):
+	// onHostPause → playInBackground açıksa oynatmaya devam, kapalıysa
+	// setPlayWhenReady(false); onHostResume → kapalıysa ve kullanıcı
+	// duraklatmamışsa kaldığı yerden sürdür. Yani `paused` state'ine
+	// AppState ile dokunmak bu davranışı BOZAR — burada bilerek yok.
+
 	// ── Parlaklık / ses jestleri ─────────────────────────────
 	/*
 	 * ⚠️ KULLANICI ŞİKÂYETİ (sorun 2): "gösterge değişiyor ama telefonun
@@ -1825,6 +1831,17 @@ export default function VideoPlayer({
 						posterResizeMode="cover"
 						useTextureView={true}
 						playInBackground={settings?.playInBackground !== false}
+						// Android'de arka plan oynatması prosesin öldürülmemesine
+						// bağlı: bildirim kontrolleri + foreground service
+						// (VideoPlaybackService) olmadan OEM pil optimizasyonu
+						// uygulamayı saniyeler içinde kesiyor. Service tanımı
+						// app.json'daki react-native-video plugin'inden gelir
+						// (enableNotificationControls) ve showNotificationControls
+						// true olmadan service BAŞLAMAZ (bkz. native
+						// setShowNotificationControls → setupPlaybackService).
+						showNotificationControls={
+							settings?.playInBackground !== false
+						}
 						enterPictureInPictureOnLeave={
 							settings?.pictureInPicture !== false
 						}

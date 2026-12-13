@@ -190,7 +190,12 @@ export default ({ config }) => {
 		//
 		// "3" — peek menü: gesture-handler 3 / reanimated 4.7 native tarafı
 		// değişti. Bu modülleri içermeyen APK'lar OTA almamalı.
-		runtimeVersion: "3",
+		//
+		// "4" — react-native-video plugin: VideoPlaybackService +
+		// FOREGROUND_SERVICE_MEDIA_PLAYBACK eklendi. Eski APK (runtime "3")
+		// bu servisi manifestinde taşımaz; yeni JS `showNotificationControls`
+		// açarsa servis başlatma hatası verir. Eski APK'lar OTA almamalı.
+		runtimeVersion: "4",
 		...{
 			updates: {
 				url: "https://ota.burakaydogan.net.tr/manifest",

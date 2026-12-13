@@ -21,13 +21,11 @@ import {
 	useFonts,
 } from "@expo-google-fonts/inter";
 import { Stack } from "expo-router";
-import React, { useEffect, useState, useRef } from "react";
-import { AppState, Platform } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { startNetworkQualityWatch } from "@/utils/imageQuality";
 import { pushTepkisiBagla } from "@/services/pushApi";
-import { clearScreenMemory } from "@/utils/scrollMemory";
-import { useRouter } from "expo-router";
 
 /*
  * ⚠️ Bu import YALNIZCA isimler için değil: modül YÜKLENİRKEN
@@ -146,56 +144,19 @@ export default function RootLayout() {
 	}, []);
 
 	/*
-	 * ── Temiz yeniden başlatma (arka plan → ön plan) ───────────────
+	 * ── Kaldığı yerden devam et (arka plan → ön plan) ─────────────
 	 *
-	 * Kullanıcı geri tuşuyla uygulamadan çıktığında Activity finish olur
-	 * ama süreç genelde canlı kalır. Tekrar açıldığında React state'i
-	 * (scroll memory, router stack) aynen kalıyor → kullanıcı "kaldığı
-	 * yerden" açılıyor. İstenen: **temiz açılış** (ana sayfa, en üstte).
+	 * Eskiden burada `clearScreenMemory()` + `router.replace("/")` vardı:
+	 * uygulama arka plandan öne gelince bilerek ana sayfaya ve en üste
+	 * dönüyordu. Kullanıcı isteği ters yönde: son ekranda, son konumda
+	 * devam etsin. `<Stack/>` zaten ekranları mount durumunda tutuyor;
+	 * yukarıdaki temizliğin ikisi de bu yüzden kaldırıldı. Öne dönüşte
+	 * hiçbir şey yapılmaz — ne gezinme değişir ne kaydırma sıfırlanır.
 	 *
-	 * Yapılanlar:
-	 *   1. `clearScreenMemory()` — kaydırma ofsetlerini sıfırla.
-	 *   2. Router '/' değilse `router.replace("/")` — yığını sıfırla ve
-	 *      ana sayfaya dön (Stack mount koruma kalsın, sadece konum sıfırla).
+	 * Gerçek soğuk açılışta da (kullanıcı uygulamayı tamamen kapatıp
+	 * sonra launcher'dan açarsa) aynı davranış korunur: JS bağlamı
+	 * yeniden kurulur ama hiçbir yerde anasayfaya zorlama yok.
 	 */
-	const router = useRouter();
-	const appStateRef = useRef(AppState.currentState);
-
-	/*
-	 * Activity yeniden kurulduğunda (geri tuşuyla çıkış = `finish()`,
-	 * sonra tekrar açılış) RN JS bağlamı yaşamaya devam ediyor ama
-	 * `AppState` "background → active" geçişi HİÇ gelmiyor: yeni Activity
-	 * doğrudan "active" başlıyor. Bu yüzden kaydırma belleği yukarıdaki
-	 * dinleyiciyle temizlenmiyordu ve ana sayfa kaldığı yerden açılıyordu.
-	 *
-	 * Kök bileşen her Activity kurulumunda yeniden mount olur; temizlik
-	 * burada yapılır. Çocuk ekranların `restoreOffset` çağrısı
-	 * `onContentSizeChange` ile daha SONRA geldiği için sıra güvenli.
-	 */
-	useEffect(() => {
-		clearScreenMemory();
-	}, []);
-
-	useEffect(() => {
-		const subscription = AppState.addEventListener("change", (nextState) => {
-			const prev = appStateRef.current;
-			appStateRef.current = nextState;
-
-			// Arka plandan öne gelindiğinde
-			if (prev === "background" && nextState === "active") {
-				clearScreenMemory();
-				try {
-					// Zaten anasayfadaysak tekrar replace etme (gereksiz remount)
-					if (router.canGoBack()) {
-						router.replace("/");
-					}
-				} catch {
-					// Router henüz hazır değilse yut
-				}
-			}
-		});
-		return () => subscription.remove();
-	}, [router]);
 
 	/*
 	 * ── OTA güncellemeleri (expo-updates · custom server) ───────────
