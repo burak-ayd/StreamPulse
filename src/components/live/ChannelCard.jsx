@@ -41,7 +41,7 @@ export const CHANNEL_TILE_RADIUS = 14;
 export const CHANNEL_TILE_ASPECT = 4 / 3;
 export const CHANNEL_NAME_HEIGHT = 15;
 
-function ChannelCard({ channel, onPress, width, onFocus, onBlur }) {
+function ChannelCard({ channel, onPress, width, onFocus, onBlur, isFocused, index }) {
 	/*
 	 * Ölçüm tamamlanmadan (genişlik 0) kart render EDİLMEZ. `width: 0`
 	 * bir stil olarak sessizce uygulanırsa kart görünmez ama yer kaplar;
@@ -53,18 +53,20 @@ function ChannelCard({ channel, onPress, width, onFocus, onBlur }) {
 	const logo = channel?.logo || null;
 	const isPayTv = Boolean(channel?.is_paytv);
 
+	const odakli = isFocused ?? false;
+
 	return (
 		<TVPressable
 			style={{ width }}
 			focusedStyle={null}
-			onPress={onPress}
-			onFocus={onFocus}
+			onPress={() => onPress?.(channel)}
+			onFocus={() => onFocus?.(index)}
 			onBlur={onBlur}
 			accessibilityLabel={
 				isPayTv ? `${name}, abonelik gerektiren kanal` : name
 			}>
 			{({ focused }) => (
-				<View style={[styles.tile, focused && styles.tileFocused]}>
+				<View style={[styles.tile, (focused || odakli) && styles.tileFocused]}>
 					{logo ? (
 						<Image
 							source={{ uri: logo }}
@@ -99,21 +101,20 @@ function ChannelCard({ channel, onPress, width, onFocus, onBlur }) {
 
 					{/*
 					 * Ad şeridi logonun ÜSTÜNE biner. Ayrı satır yerine
-					 * bindirme: 138 kartlık ızgarada her kart için 15–18dp
+					 * bindirme: 303 kartlık ızgarada her kart için 15–18dp
 					 * kazanç, tek ekranda bir satır daha fazla kanal demek.
+					 *
+					 * ⚠️ Canlı durum noktası (kırmızı/sarı daire) KALDIRILDI:
+					 * kart başına her fokus değişiminde iki stil değişiyordu
+					 * ve 303 kartlık ızgarada titreme yapıyordu. Fokus zaten
+					 * kenarlık rengiyle belli oluyor.
 					 */}
 					<View style={styles.nameBar}>
-						<View
-							style={[
-								styles.liveDot,
-								focused && styles.liveDotFocused,
-							]}
-						/>
 						<Text
 							style={[
 								styles.name,
 								{
-									color: focused
+									color: (focused || odakli)
 										? Palette.primary
 										: Palette.onSurface,
 								},
@@ -170,16 +171,6 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 8,
 		paddingVertical: 5,
 		backgroundColor: "rgba(14,14,16,0.84)",
-	},
-	liveDot: {
-		width: 5,
-		height: 5,
-		borderRadius: 3,
-		backgroundColor: "#ff5b6e",
-		flexShrink: 0,
-	},
-	liveDotFocused: {
-		backgroundColor: Palette.primary,
 	},
 	name: {
 		flex: 1,

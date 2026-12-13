@@ -209,10 +209,24 @@ export default function LiveScreen() {
 	const [aramaOdakta, setAramaOdakta] = useState(false);
 
 	// ── Kanal listesi ─────────────────────────────────────────────
-	const [kanallar, setKanallar] = useState([]);
+	/*
+	 * ⚠️ KATEGORİ FİLTRESİ İSTEMCİDE (performans düzeltmesi).
+	 *
+	 * Eskiden her kategori değişimi sunucuya yeni istek atıyordu: kategori
+	 * seç → 300-800ms gecikme → bazen filtre hiç uygulanmıyordu (yalnızca
+	 * scroll). 303 kanalın tamamı zaten ilk yüklemede geliyor; kategori
+	 * artık bellekteki listeden `useMemo` ile süzülüyor, sıfır ağ gecikmesi.
+	 *
+	 * Arama hâlâ sunucuda: `q` parametresi aksan duyarsız normalize'i
+	 * backend'de yapıyor, istemcide ikinci normalize iki gerçek doğururdu
+	 * (bkz. dosya başı). Filtre yalnızca kategori için istemcide.
+	 */
+	const [tumKanallar, setTumKanallar] = useState([]);
 	const [yukleniyor, setYukleniyor] = useState(true);
 	/** `{ reason, mesaj, retryable }` veya `null`. */
 	const [hata, setHata] = useState(null);
+	/** Arama sonuçları (sunucudan). `null` = arama yok, `tumKanallar` gösterilir. */
+	const [aramaSonuclari, setAramaSonuclari] = useState(null);
 
 	/** Ölçülen içerik genişliği (kenar boşlukları çıkarılmış, tam ekran yayılım). */
 	const [icerikGenisligi, setIcerikGenisligi] = useState(0);
@@ -268,7 +282,42 @@ export default function LiveScreen() {
 		startOffset: LIVE_LIST_PAD_TOP,
 	});
 
+	// ── Odak indeksi (FlashList `extraData` için) ──────────────────
+	// Eskiden `renderItem` her render'da yeni `onPress={() => ...}` ve
+	// `onFocus={() => ...}` üretiyordu; `memo(ChannelCard)` bu yüzden
+	// HİÇ çalışmıyordu ve odak her değiştiğinde 303 kartın tamamı
+	// yeniden çiziliyordu (takılmanın ana sebebi). Şimdi:
+	//   • `onPress` stabil (`useCallback`, kanal id'sini parametre alır)
+	//   • `onFocus` stabil (index parametreli)
+	//   • odak durumu `odaktakiIndex` — yalnızca odaklanan + eskisi
+	//     re-render olur (bkz. `renderItem` içindeki `isFocused`).
+	const [odaktakiIndex, setOdaktakiIndex] = useState(-1);
+
+	const handleCardPress = useCallback(
+		(channel) => {
+			if (!channel?.id) return;
+			router.push({
+				pathname: "/(app)/player",
+				params: {
+					live: String(channel.id),
+					title: channel.name || "Kanal",
+					poster: channel.logo || undefined,
+				},
+			});
+		},
+		[router],
+	);
+
+	const handleCardFocusStable = useCallback(
+		(index) => {
+			setOdaktakiIndex(index);
+			handleCardFocus(index);
+		},
+		[handleCardFocus],
+	);
+
 	// ── İlk açılış: Disk önbelleğinden anında okuma (0ms açılış) + paralel taze veri çekme ──
+	const ilkYuklemeRef = useRef(true);
 	useEffect(() => {
 		let iptal = false;
 
@@ -284,7 +333,7 @@ export default function LiveScreen() {
 					if (diskCats?.kategoriler?.length > 0) {
 						setKategoriler(diskCats.kategoriler);
 					}
-					setKanallar(diskChans.channels);
+					setTumKanallar(diskChans.channels);
 					setYukleniyor(false);
 				}
 			} catch {}
@@ -311,17 +360,20 @@ export default function LiveScreen() {
 					const channels = Array.isArray(chanSonuc.veri?.channels)
 						? chanSonuc.veri.channels
 						: [];
-					setKanallar(channels);
+					setTumKanallar(channels);
 					setHata(null);
-				} else if (!kanallar || kanallar.length === 0) {
+				} else if (ilkYuklemeRef.current) {
 					setHata(chanSonuc);
 				}
 			} catch (h) {
-				if (!iptal && (!kanallar || kanallar.length === 0)) {
+				if (!iptal && ilkYuklemeRef.current) {
 					setHata({ ...liveSonuc(null), mesaj: h?.message });
 				}
 			} finally {
-				if (!iptal) setYukleniyor(false);
+				if (!iptal) {
+					setYukleniyor(false);
+					ilkYuklemeRef.current = false;
+				}
 			}
 		}
 
@@ -340,7 +392,25 @@ export default function LiveScreen() {
 		return () => clearTimeout(zamanlayici);
 	}, [arama]);
 
-	// ── Kanal listesi (kategori + arama değişince) ─────────────────
+	// ── Kategori filtresi (İSTEMCİDE, anında) ──────────────────────
+	/*
+	 * Kategori değişimi ağa GİTMEZ: `tumKanallar` içinden süzülür.
+	 * Bu, "kategori seçince filtre geç uygulanıyor / bazen uygulanmıyor"
+	 * şikâyetinin kök düzeltmesi — gecikme kaynağı (sunucu turu) ortadan
+	 * kalktı. Süre <1ms, render anında.
+	 */
+	const kategoriFiltreli = useMemo(() => {
+		if (!tumKanallar.length) return [];
+		if (seciliKategori === CANLI_TV_KATEGORI_TUMU) return tumKanallar;
+		return tumKanallar.filter((k) => k.category === seciliKategori);
+	}, [tumKanallar, seciliKategori]);
+
+	// Gösterilen liste: arama aktifse sunucu sonucu, değilse kategori filtresi.
+	const kanallar = aramaSonuclari ?? kategoriFiltreli;
+
+	// ── Arama (SUNUCUDA) ───────────────────────────────────────────
+	// Debounce sonrası sunucuya `q` gider; sonuç `aramaSonuclari`'na yazılır.
+	// Kategori değişimi arama sonucunu etkilemez (arama tüm kategorilerde).
 	const kanallariYukle = useCallback(async () => {
 		if (!seciliKategori) {
 			return {
@@ -368,33 +438,27 @@ export default function LiveScreen() {
 		}
 	}, [seciliKategori, aramaSorgusu]);
 
-	// Kategori veya arama değiştiğinde
-	const ilkMountRef = useRef(true);
+	const aramaIptalRef = useRef(0);
 	useEffect(() => {
+		// Sayaç: hızlı kategori/arama değişiminde eski yanıt geç gelirse
+		// yeni sonucu ezmesin diye istek numarası tutulur.
+		const istekNo = ++aramaIptalRef.current;
 		let iptal = false;
 
-		// İlk mount'ta baslat() zaten hallediyor
-		if (ilkMountRef.current) {
-			ilkMountRef.current = false;
-			return;
-		}
-
 		async function yukle() {
-			// Arama yoksa disk önbelleğine hızlıca bakıp anında ekrana ver
 			if (!aramaSorgusu) {
-				const diskCached = await getCachedLiveChannelsDisk(seciliKategori);
-				if (!iptal && diskCached?.channels?.length > 0) {
-					setKanallar(diskCached.channels);
-					setYukleniyor(false);
-				}
+				// Arama boş → kategori filtresi (istemci) gösterilir.
+				setAramaSonuclari(null);
+				setHata(null);
+				return;
 			}
 
 			setYukleniyor(true);
 			const sonuc = await kanallariYukle();
-			if (iptal) return;
+			if (iptal || istekNo !== aramaIptalRef.current) return;
 			setYukleniyor(false);
 			if (sonuc.ok) {
-				setKanallar(sonuc.veri);
+				setAramaSonuclari(sonuc.veri);
 				setHata(null);
 			} else {
 				setHata(sonuc);
@@ -406,6 +470,24 @@ export default function LiveScreen() {
 			iptal = true;
 		};
 	}, [seciliKategori, aramaSorgusu, kanallariYukle]);
+
+	// ── Kategori/arama değişiminde scroll + odak sıfırlama ──────────
+	// Filtre uygulanırken eski scroll konumu korunursa liste ortada
+	// kalıyor ve "filtre uygulanmadı" sanılıyor. Eski davranışın kökü buydu.
+	const oncekiFiltreRef = useRef({ kategori: seciliKategori, arama: aramaSorgusu });
+	useEffect(() => {
+		const onceki = oncekiFiltreRef.current;
+		if (
+			onceki.kategori === seciliKategori &&
+			onceki.arama === aramaSorgusu
+		) {
+			return;
+		}
+		oncekiFiltreRef.current = { kategori: seciliKategori, arama: aramaSorgusu };
+		setOdaktakiIndex(-1);
+		listRef.current?.scrollToOffset?.({ offset: 0, animated: false });
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- `listRef` stabil ref, dep değil
+	}, [seciliKategori, aramaSorgusu]);
 
 	// ── Geri ──────────────────────────────────────────────────────
 	const handleBack = useCallback(() => {
@@ -431,6 +513,9 @@ export default function LiveScreen() {
 		 * doğrudan aynı yükleyiciyi çağırıyoruz: `kanallariYukle` her iki
 		 * girdiye de bağlı olduğu için ek bir "reload" state'i eklemek
 		 * ikinci bir gerçek kaynak olurdu.
+		 *
+		 * Sonuç hedefi arama durumuna göre değişir: arama aktifse
+		 * `aramaSonuclari`, değilse tüm liste yenilenir.
 		 */
 		setHata(null);
 		(async () => {
@@ -438,33 +523,16 @@ export default function LiveScreen() {
 			const sonuc = await kanallariYukle();
 			setYukleniyor(false);
 			if (sonuc.ok) {
-				setKanallar(sonuc.veri);
+				if (aramaSorgusu) {
+					setAramaSonuclari(sonuc.veri);
+				} else {
+					setTumKanallar(sonuc.veri);
+				}
 			} else {
 				setHata(sonuc);
 			}
 		})();
-	}, [kanallariYukle]);
-
-	const handleChannelPress = useCallback(
-		(channel) => {
-			if (!channel?.id) return;
-			/*
-			 * Karta basınca DOĞRUDAN oynatıcı: 1. kaynak (dizinin ilk elemanı,
-			 * `liveStreamIndex` gönderilmez → oynatıcı varsayılanı 0) ile
-			 * oynatma başlar. Kaynak seçimi oynatıcının "Kaynak" menüsünden
-			 * yapılır; arada bir kanal/akış listesi ekranı YOK.
-			 */
-			router.push({
-				pathname: "/(app)/player",
-				params: {
-					live: String(channel.id),
-					title: channel.name || "Canlı",
-					poster: channel.logo || undefined,
-				},
-			});
-		},
-		[router],
-	);
+	}, [kanallariYukle, aramaSorgusu]);
 
 	const handleClearSearch = useCallback(() => {
 		setArama("");
@@ -475,6 +543,20 @@ export default function LiveScreen() {
 
 	const keyExtractor = useCallback((item) => item.id, []);
 
+	/*
+	 * ⚠️ STABİL renderItem (performans düzeltmesi).
+	 *
+	 * Eskiden `onPress={() => handleChannelPress(item)}` ve
+	 * `onFocus={() => handleCardFocus(index)}` her render'da YENİ
+	 * fonksiyon üretiyordu. `memo(ChannelCard)` bu yüzden hiçbir zaman
+	 * tutmuyordu: odak her değiştiğinde (TV'de saniyede birkaç kez)
+	 * 303 kartın tamamı yeniden çiziliyordu — takılma buydu.
+	 *
+	 * Şimdi `onPress`/`onFocus` tek stabil fonksiyon; kart yalnızca
+	 * `channel`/`width`/`isFocused` değişince re-render olur.
+	 * `FlashList`'in `extraData={odaktakiIndex}`'i yalnızca odaklanan
+	 * kartı yeniden çizer.
+	 */
 	const renderItem = useCallback(
 		({ item, index }) => (
 			<View
@@ -489,12 +571,20 @@ export default function LiveScreen() {
 				<ChannelCard
 					channel={item}
 					width={kartGenisligi}
-					onPress={() => handleChannelPress(item)}
-					onFocus={() => handleCardFocus(index)}
+					isFocused={index === odaktakiIndex}
+					onPress={handleCardPress}
+					onFocus={handleCardFocusStable}
+					index={index}
 				/>
 			</View>
 		),
-		[kartGenisligi, sutunSayisi, handleChannelPress, handleCardFocus],
+		[
+			kartGenisligi,
+			sutunSayisi,
+			odaktakiIndex,
+			handleCardPress,
+			handleCardFocusStable,
+		],
 	);
 
 	const baslangicKategoriAdi = useMemo(
@@ -666,13 +756,6 @@ export default function LiveScreen() {
 					</TVPressable>
 
 					<View style={styles.topBarTitleWrap}>
-						<View style={styles.eyebrowRow}>
-							<View style={styles.eyebrowDot} />
-							<Text
-								style={[styles.eyebrow, { fontSize: sp(10) }]}>
-								CANLI YAYIN
-							</Text>
-						</View>
 						<Text
 							style={[
 								styles.topBarTitle,
@@ -754,6 +837,7 @@ export default function LiveScreen() {
 						ref={listRef}
 						key={`live-cols-${sutunSayisi}`}
 						data={kanallar}
+						extraData={odaktakiIndex}
 						renderItem={renderItem}
 						keyExtractor={keyExtractor}
 						numColumns={sutunSayisi}
@@ -814,23 +898,6 @@ const styles = StyleSheet.create({
 	topBarTitleWrap: {
 		flex: 1,
 		minWidth: 0,
-	},
-	eyebrowRow: {
-		flexDirection: "row",
-		alignItems: "center",
-		gap: 6,
-	},
-	eyebrowDot: {
-		width: 6,
-		height: 6,
-		borderRadius: 3,
-		backgroundColor: "#ff5b6e",
-	},
-	eyebrow: {
-		color: Palette.onSurfaceVariant,
-		lineHeight: 14,
-		fontFamily: FontFamily.bold,
-		letterSpacing: 1.4,
 	},
 	topBarTitle: {
 		lineHeight: 30,
