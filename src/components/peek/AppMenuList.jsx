@@ -116,7 +116,7 @@ export default function AppMenuList({
 				{item.icon ? (
 					<Ionicons
 						name={item.icon}
-						size={compact ? 16 : 18}
+						size={compact ? 18 : 20}
 						color={
 							item.iconColor ||
 							(item.destructive
@@ -136,7 +136,7 @@ export default function AppMenuList({
 							item.destructive && styles.titleDestructive,
 							item.disabled && styles.titleDisabled,
 						]}
-						numberOfLines={1}>
+						numberOfLines={2}>
 						{item.title}
 					</Text>
 					{!compact && Boolean(item.description) && (
@@ -171,7 +171,7 @@ export default function AppMenuList({
 				{item.selected ? (
 					<Ionicons
 						name="checkmark"
-						size={compact ? 14 : 17}
+						size={compact ? 16 : 19}
 						color={Palette.primary}
 					/>
 				) : null}
@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
 		paddingBottom: 2,
 	},
 	columnLabel: {
-		fontSize: 9.5,
+		fontSize: 11,
 		fontFamily: FontFamily.bold,
 		letterSpacing: 0.5,
 		color: Palette.onSurfaceVariant,
@@ -284,12 +284,12 @@ const styles = StyleSheet.create({
 		minWidth: 0,
 	},
 	headerTitle: {
-		fontSize: 14,
+		fontSize: 16,
 		fontFamily: FontFamily.bold,
 		color: Palette.onSurface,
 	},
 	headerSubtitle: {
-		fontSize: 11,
+		fontSize: 12,
 		fontFamily: FontFamily.medium,
 		color: Palette.onSurfaceVariant,
 		marginTop: 2,
@@ -309,19 +309,19 @@ const styles = StyleSheet.create({
 		paddingVertical: 6,
 	},
 	infoTitle: {
-		fontSize: 12,
+		fontSize: 13.5,
 		fontFamily: FontFamily.medium,
 		color: Palette.onSurfaceVariant,
 	},
 	infoValue: {
-		fontSize: 12,
+		fontSize: 13.5,
 		fontFamily: FontFamily.bold,
 		color: Palette.onSurface,
 		flexShrink: 1,
 		textAlign: "right",
 	},
 	sectionLabel: {
-		fontSize: 10,
+		fontSize: 11,
 		fontFamily: FontFamily.bold,
 		letterSpacing: 0.6,
 		color: Palette.onSurfaceVariant,
@@ -332,18 +332,18 @@ const styles = StyleSheet.create({
 	row: {
 		flexDirection: "row",
 		alignItems: "center",
-		gap: 10,
-		paddingVertical: 9,
-		paddingHorizontal: 10,
-		borderRadius: 11,
+		gap: 12,
+		paddingVertical: 12,
+		paddingHorizontal: 12,
+		borderRadius: 12,
 		borderWidth: 2,
 		borderColor: "transparent",
 	},
 	rowCompact: {
-		gap: 8,
-		paddingVertical: 7,
-		paddingHorizontal: 9,
-		borderRadius: 10,
+		gap: 9,
+		paddingVertical: 9,
+		paddingHorizontal: 10,
+		borderRadius: 11,
 	},
 	rowSelected: {
 		backgroundColor: "rgba(192, 193, 255, 0.10)",
@@ -379,13 +379,13 @@ const styles = StyleSheet.create({
 		minWidth: 0,
 	},
 	title: {
-		fontSize: 13.5,
+		fontSize: 15,
 		fontFamily: FontFamily.semiBold,
 		color: Palette.onSurface,
 		flexShrink: 1,
 	},
 	titleCompact: {
-		fontSize: 12.5,
+		fontSize: 13.5,
 	},
 	titleSelected: {
 		color: Palette.primary,
@@ -397,10 +397,10 @@ const styles = StyleSheet.create({
 		color: Palette.outline,
 	},
 	description: {
-		fontSize: 10.5,
+		fontSize: 12,
 		fontFamily: FontFamily.regular,
 		color: Palette.onSurfaceVariant,
-		marginTop: 1,
+		marginTop: 2,
 	},
 	valueBadge: {
 		paddingHorizontal: 7,
@@ -412,16 +412,16 @@ const styles = StyleSheet.create({
 		maxWidth: 132,
 	},
 	valueText: {
-		fontSize: 10.5,
+		fontSize: 12,
 		fontFamily: FontFamily.bold,
 		color: Palette.primary,
 	},
 	valueBadgeCompact: {
-		paddingHorizontal: 5,
-		paddingVertical: 1,
-		maxWidth: 64,
+		paddingHorizontal: 6,
+		paddingVertical: 2,
+		maxWidth: 110,
 	},
 	valueTextCompact: {
-		fontSize: 9.5,
+		fontSize: 11.5,
 	},
 });

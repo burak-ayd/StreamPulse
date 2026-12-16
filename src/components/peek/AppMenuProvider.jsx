@@ -149,11 +149,10 @@ function TVMenuPanel({ menu, onClose }) {
 								<ScrollView
 									focusable={false}
 									showsVerticalScrollIndicator={false}
-									style={{ maxHeight: height * 0.62 }}>
+									style={{ maxHeight: height * 0.68 }}>
 									{menu.render({
 										close: onClose,
 										autoFocus: true,
-										compact: true,
 										width: contentWidth,
 									})}
 								</ScrollView>
@@ -161,12 +160,11 @@ function TVMenuPanel({ menu, onClose }) {
 								<ScrollView
 									focusable={false}
 									showsVerticalScrollIndicator={false}
-									style={{ maxHeight: height * 0.62 }}>
+									style={{ maxHeight: height * 0.68 }}>
 									<AppMenuList
 										items={menu.items}
 										onItemPress={handleItemPress}
 										autoFocusFirst
-										compact
 										width={contentWidth}
 									/>
 								</ScrollView>
