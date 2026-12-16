@@ -22,6 +22,7 @@ export default function ContinueWatchingSection({
 	items = [],
 	platformName,
 	onItemPress,
+	onDetails,
 	onRemoveItem,
 	onSeeAllPress,
 	onRowFocused,
@@ -55,7 +56,7 @@ export default function ContinueWatchingSection({
 				item={item}
 				platformName={platformName}
 				onPlay={onItemPress}
-				onDetails={onItemPress}>
+				onDetails={onDetails}>
 				{(peek) => (
 					<ContinueWatchingCard
 						item={item}
@@ -74,6 +75,7 @@ export default function ContinueWatchingSection({
 		[
 			platformName,
 			onItemPress,
+			onDetails,
 			onRemoveItem,
 			handleItemFocus,
 		],

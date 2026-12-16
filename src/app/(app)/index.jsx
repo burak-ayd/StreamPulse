@@ -931,6 +931,7 @@ export default function Index() {
 										items={continueWatching}
 										platformName={selectedPlatform?.name}
 										onItemPress={handleContinueWatchingPress}
+										onDetails={handleMoviePress}
 										onRemoveItem={handleRemoveContinueWatching}
 										onSeeAllPress={() =>
 											router.push({
@@ -950,6 +951,7 @@ export default function Index() {
 										items={continueWatching}
 										platformName={selectedPlatform?.name}
 										onItemPress={handleContinueWatchingPress}
+										onDetails={handleMoviePress}
 										onRemoveItem={handleRemoveContinueWatching}
 										onSeeAllPress={() =>
 											router.push({

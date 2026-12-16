@@ -2,7 +2,7 @@
   "expo": {
     "name": "Stream Pulse",
     "slug": "StreamPulse",
-    "version": "1.2.23",
+    "version": "1.2.24",
     "orientation": "default",
     "icon": "./assets/icons/release/icon.png",
     "scheme": "streampulse",
@@ -32,7 +32,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "tr.net.burakaydogan.streampulse",
-      "versionCode": 97,
+      "versionCode": 98,
       "intentFilters": [
         {
           "action": "VIEW",
