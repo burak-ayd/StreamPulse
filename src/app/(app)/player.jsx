@@ -281,9 +281,12 @@ const [sources, setSources] = useState([]);
 	const [errorKodu, setErrorKodu] = useState(
 		!targetUrl && !liveKanalId ? "no-source" : null,
 	);
-	const hataGoster = useCallback((mesaj, kod = null) => {
+	// Hata anındaki ek bağlam: panele "hangi içerik / hangi kaynak" olarak gider.
+	const [errorEkstra, setErrorEkstra] = useState(null);
+	const hataGoster = useCallback((mesaj, kod = null, ekstra = null) => {
 		setError(mesaj);
 		setErrorKodu(kod);
+		setErrorEkstra(ekstra);
 	}, []);
 	// Film/dizi kaynak taraması: `extractVideoSources` 30 sn'de iptal eder.
 	// Canlı TV'de extractor zinciri yok; sayaç gösterilmez.
@@ -524,7 +527,9 @@ const [sources, setSources] = useState([]);
 	);
 	const loadSources = useCallback(async ({ force = false } = {}) => {
 		if (!targetUrl && !liveKanalId) {
-			hataGoster("Oynatılacak video bağlantısı bulunamadı.", "no-source");
+			hataGoster("Oynatılacak video bağlantısı bulunamadı.", "no-source", {
+				kaynak_hatasi: "no-source",
+			});
 			setLoading(false);
 			return;
 		}
@@ -532,6 +537,7 @@ const [sources, setSources] = useState([]);
 			setLoading(true);
 			setError(null);
 			setErrorKodu(null);
+			setErrorEkstra(null);
 			const {
 				kaynaklar: extracted,
 				hata: kaynakHatasi,
@@ -595,6 +601,11 @@ const [sources, setSources] = useState([]);
 				hataGoster(
 					kaynakHatasiMesaji(kaynakHatasi, elenen),
 					kaynakHatasi || (elenen > 0 ? "embed-only" : "no-source"),
+					{
+						kaynak_hatasi: kaynakHatasi || null,
+						elenen_kaynak: elenen,
+						embed_sayisi: embed.length,
+					},
 				);
 			}
 		} catch (err) {
@@ -602,6 +613,7 @@ const [sources, setSources] = useState([]);
 			hataGoster(
 				"Video kaynakları alınırken bir hata oluştu.",
 				err?.message || "loadSources",
+				{ istisna: String(err?.stack || err?.message || err).slice(0, 300) },
 			);
 		} finally {
 			setLoading(false);
@@ -666,6 +678,11 @@ const [sources, setSources] = useState([]);
 						hataGoster(
 							kaynakHatasiMesaji(kaynakHatasi, elenen),
 							kaynakHatasi || (elenen > 0 ? "embed-only" : "no-source"),
+							{
+								kaynak_hatasi: kaynakHatasi || null,
+								elenen_kaynak: elenen,
+								embed_sayisi: embed.length,
+							},
 						);
 					}
 				},
@@ -676,6 +693,9 @@ const [sources, setSources] = useState([]);
 				hataGoster(
 					"Video kaynakları alınırken bir hata oluştu.",
 					err?.message || "loadSources",
+					{
+						istisna: String(err?.stack || err?.message || err).slice(0, 300),
+					},
 				);
 			})
 			.finally(() => {
@@ -777,6 +797,8 @@ const [sources, setSources] = useState([]);
 	// Oynatma hatasını panele bildir (API hatalarını `errorReporter`
 	// zaten `fetch` sarmalayıcısından yakalar; buradaki kaynak/oynatma
 	// kararları istemcide doğar ve sunucu logunda görünmez).
+	// Rapor: hangi içerik, hangi eklenti, hangi sayfa/hedef URL'si,
+	// hangi API çağrıları (`extra.istekler`, errorReporter ekler).
 	useEffect(() => {
 		if (!error) return;
 		reportError({
@@ -784,16 +806,33 @@ const [sources, setSources] = useState([]);
 			action: isCanli ? "canli_oynatma" : "oynatma",
 			plugin: params.plugin || seriesInfo?.plugin || null,
 			extra: {
+				...(errorEkstra || {}),
 				kod: errorKodu,
+				icerik: title || null,
+				icerik_id: contentId || null,
+				icerik_turu: contentType || null,
+				// Eklentinin içeriğe ulaştığı sayfa + oynatıcıya verilen hedef
+				sayfa_url: pageUrl || null,
+				hedef_url: targetUrl || null,
 				canli: Boolean(isCanli),
-				contentId: contentId || null,
+				canli_kanal: liveKanalId || null,
+				sezon: seriesInfo?.season ?? null,
+				bolum: seriesInfo?.episode ?? null,
 			},
 		});
 	}, [
 		error,
 		errorKodu,
+		errorEkstra,
 		isCanli,
 		contentId,
+		contentType,
+		title,
+		pageUrl,
+		targetUrl,
+		liveKanalId,
+		seriesInfo?.season,
+		seriesInfo?.episode,
 		params.plugin,
 		seriesInfo?.plugin,
 	]);

@@ -55,6 +55,12 @@ const DEVICE_NAME = [Device.brand, Device.modelName]
 
 /** @type {Array<{t: string, kind: string, msg: string}>} */
 const _crumbs = [];
+/**
+ * Son `/api/` çağrıları — hata raporuna "hangi istekler atıldı" olarak
+ * eklenir (`extra.istekler`). İstek sırası ve durumu panelde görünür.
+ * @type {Array<{method: string, path: string, status: number|null, ms: number}>}
+ */
+const _apiCalls = [];
 let _action = null;
 let _queuePromise = null;
 let _flushing = false;
@@ -124,6 +130,20 @@ function sanitizeExtra(extra) {
 	return out;
 }
 
+/** `/api/` çağrısını halka tamponuna yazar (en fazla 10). */
+function apiCagrisiKaydet(method, path, status, ms) {
+	try {
+		_apiCalls.push({ method, path, status, ms });
+		while (_apiCalls.length > 10) _apiCalls.shift();
+	} catch {
+		/* yut */
+	}
+}
+
+function istekSatiri(c) {
+	return `${c.method} ${c.path} → ${c.status == null ? "ağ hatası" : c.status} (${c.ms}ms)`;
+}
+
 function buildPayload(input) {
 	const err = input.error instanceof Error ? input.error : null;
 	const stack = err?.stack
@@ -132,6 +152,17 @@ function buildPayload(input) {
 			? String(input.stack).slice(0, 6000)
 			: null;
 	const { file, line, column_no } = stackFields(stack);
+
+	// "Hangi istekte hata geldi": açıkça verilmediyse son API çağrısı.
+	const sonCagri = _apiCalls[_apiCalls.length - 1] || null;
+	const endpoint = input.endpoint
+		? String(input.endpoint).slice(0, 512)
+		: sonCagri
+			? sonCagri.path.slice(0, 512)
+			: null;
+
+	// İstek listesi: son 6 çağrı tek satırda (sunucu extra değerini 512'de kırpar).
+	const istekler = _apiCalls.slice(-6).map(istekSatiri).join(" | ").slice(0, 500);
 
 	return {
 		event_id: uuid(),
@@ -145,7 +176,7 @@ function buildPayload(input) {
 		column_no: column_no ?? null,
 		stack,
 		action: input.action ?? _action ?? null,
-		endpoint: input.endpoint ? String(input.endpoint).slice(0, 512) : null,
+		endpoint,
 		plugin: input.plugin ? String(input.plugin).slice(0, 128) : null,
 		platform: PLATFORM,
 		app_version: APP_VERSION,
@@ -154,7 +185,11 @@ function buildPayload(input) {
 		request_id: input.request_id ?? null,
 		occurred_at: new Date().toISOString(),
 		breadcrumbs: _crumbs.slice(-MAX_CRUMBS),
-		extra: sanitizeExtra(input.extra),
+		// `istekler` önce: extra 20 anahtarla sınırlı, istek listesi kesilmesin.
+		extra: sanitizeExtra({
+			...(istekler ? { istekler } : {}),
+			...(input.extra || {}),
+		}),
 	};
 }
 
@@ -306,6 +341,7 @@ function installFetchPatch() {
 		const kaydet = (response, hata) => {
 			const ms = Date.now() - baslangic;
 			if (hata) {
+				apiCagrisiKaydet(method, path, null, ms);
 				addCrumb("api", `${method} ${path} → ağ hatası (${ms}ms)`);
 				reportError({
 					level: "error",
@@ -318,6 +354,7 @@ function installFetchPatch() {
 			}
 
 			const status = response.status;
+			apiCagrisiKaydet(method, path, status, ms);
 			addCrumb("api", `${method} ${path} → ${status} (${ms}ms)`);
 			if (status >= 400) {
 				reportError({

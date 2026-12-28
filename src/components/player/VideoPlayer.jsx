@@ -187,6 +187,8 @@ export default function VideoPlayer({
 	);
 	const playbackStartedRef = useRef(false);
 	const loadCountdownRef = useRef(null);
+	/** Hata anının teknik detayı (kod/tür/ham mesaj) — panele gider. */
+	const hataDetayRef = useRef(null);
 	const [hasError, setHasError] = useState(false);
 	const [errorMessage, setErrorMessage] = useState("");
 	const [isLocked, setIsLocked] = useState(false);
@@ -342,15 +344,24 @@ export default function VideoPlayer({
 	// karar istemcide, medya oynatıcının `onError`'ında doğar).
 	useEffect(() => {
 		if (!hasError) return;
+		const kaynak = currentSourceData || {};
 		reportError({
 			message: errorMessage || "Oynatma hatası",
 			action: isLive ? "canli_oynatma" : "oynatma",
 			plugin,
 			extra: {
-				kaynak: currentSourceData?.result?.name || null,
-				url: currentSourceData?.result?.url || null,
+				...(hataDetayRef.current || {}),
+				kaynak: kaynak?.result?.name || null,
+				kaynak_url: kaynak?.result?.url || null,
+				extractor: kaynak?.extractor || null,
 				canli: Boolean(isLive),
-				kaynakSayisi: sources.length,
+				kaynak_sayisi: sources.length,
+				kaynak_sirasi: activeSourceIndex,
+				icerik: title || null,
+				icerik_id: contentId || null,
+				icerik_turu: contentType || null,
+				sayfa_url: pageUrl || targetUrl || null,
+				hedef_url: targetUrl || null,
 			},
 		});
 	}, [
@@ -360,6 +371,12 @@ export default function VideoPlayer({
 		plugin,
 		currentSourceData,
 		sources.length,
+		activeSourceIndex,
+		title,
+		contentId,
+		contentType,
+		pageUrl,
+		targetUrl,
 	]);
 
 	// ── Kalite (video varyantı) seçimi ────────────────────────
@@ -1322,6 +1339,10 @@ export default function VideoPlayer({
 			);
 			setIsLoading(false);
 			setIsBuffering(false);
+			hataDetayRef.current = {
+				kod: "loading-timeout",
+				tur: "timeout",
+			};
 			setHasError(true);
 			setErrorMessage(
 				isLive
@@ -1369,6 +1390,12 @@ export default function VideoPlayer({
 		}
 		setIsLoading(false);
 		setIsBuffering(false);
+		hataDetayRef.current = {
+			kod: "first-frame-timeout",
+			tur: "timeout",
+			kaynak: sources[index]?.result?.name || null,
+			kaynak_url: sources[index]?.result?.url || null,
+		};
 		setHasError(true);
 		setErrorMessage(
 			sonHataMesaji(sources[index]?.result?.name || `kaynak ${index + 1}`),
@@ -1407,6 +1434,31 @@ export default function VideoPlayer({
 		setIsLoading(false);
 		setIsBuffering(false);
 
+		// Kaynak düştüğü anda panele bildir: hangi kaynak, hangi URL,
+		// hangi medya hatası kodu. Sıradaki kaynağa geçilse bile bu kayıt
+		// kalır (ekran hatası çıkmadan da hata görünür olsun).
+		reportError({
+			level: "warning",
+			message: `${kaynakEtiketi} oynatılamadı (${bilgi.kind}${bilgi.code != null ? ` ${bilgi.code}` : ""})`,
+			action: isLive ? "canli_oynatma" : "oynatma",
+			plugin,
+			extra: {
+				kod: bilgi.code ?? null,
+				tur: bilgi.kind,
+				ham: error?.error?.errorString || null,
+				kaynak: kaynakEtiketi,
+				kaynak_url: url,
+				icerik: title || null,
+				icerik_id: contentId || null,
+				icerik_turu: contentType || null,
+				sayfa_url: pageUrl || targetUrl || null,
+				hedef_url: targetUrl || null,
+				canli: Boolean(isLive),
+				kaynak_sirasi: kaynakNo,
+				kaynak_sayisi: sources.length,
+			},
+		});
+
 		// Ölü adres bu oturumda bir daha otomatik denenmez (döngü koruması
 		// + boşa ağ turu). "Yeniden Dene" bu kaydı temizler.
 		if (bilgi.sourceDead && !bilgi.transient) {
@@ -1427,6 +1479,13 @@ export default function VideoPlayer({
 				switchSourceTo(sonraki);
 				return;
 			}
+			hataDetayRef.current = {
+				kod: bilgi.code ?? null,
+				tur: bilgi.kind,
+				ham: error?.error?.errorString || null,
+				kaynak: kaynakEtiketi,
+				kaynak_url: kaynak?.result?.url || null,
+			};
 			setHasError(true);
 			setErrorMessage(sonHataMesaji(kaynakEtiketi, error));
 			return;
@@ -1470,6 +1529,13 @@ export default function VideoPlayer({
 		}
 
 		// ── 5) Kaynak kalmadı → anlaşılır mesaj (ham ExoPlayer metni değil) ──
+		hataDetayRef.current = {
+			kod: bilgi.code ?? null,
+			tur: bilgi.kind,
+			ham: error?.error?.errorString || null,
+			kaynak: kaynakEtiketi,
+			kaynak_url: kaynak?.result?.url || null,
+		};
 		setHasError(true);
 		setErrorMessage(sonHataMesaji(kaynakEtiketi, error));
 	};
