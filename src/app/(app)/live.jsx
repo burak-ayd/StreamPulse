@@ -60,6 +60,7 @@ import ChannelCard, {
 	CHANNEL_TILE_ASPECT,
 } from "@/components/live/ChannelCard";
 import ChannelCardSkeleton from "@/components/live/ChannelCardSkeleton";
+import ErrorScreen from "@/components/common/ErrorScreen";
 import TVPressable from "@/components/common/TVPressable";
 import { useFocusCentering } from "@/hooks/useFocusCentering";
 import { useTvMetrics } from "@/utils/tvMetrics";
@@ -691,36 +692,13 @@ export default function LiveScreen() {
 	);
 
 	const renderHataDurumu = () => (
-		<View style={styles.center}>
-			<Ionicons
-				name="cloud-offline-outline"
-				size={44}
-				color={Palette.onSurfaceVariant}
-			/>
-			<Text style={[styles.centerTitle, { color: Palette.onSurface }]}>
-				Kanallar yüklenemedi
-			</Text>
-			<Text style={[styles.centerText, { color: Palette.onSurfaceVariant }]}>
-				{hataMesaji(hata)}
-			</Text>
-			{hata?.retryable ? (
-				<TVPressable
-					autoFocus
-					onPress={handleRetry}
-					focusedStyle={styles.retryFocused}
-					style={styles.retryBtn}>
-					<Ionicons
-						name="refresh"
-						size={16}
-						color={Palette.primary}
-					/>
-					<Text
-						style={[styles.retryText, { color: Palette.primary }]}>
-						Tekrar Dene
-					</Text>
-				</TVPressable>
-			) : null}
-		</View>
+		<ErrorScreen
+			title="Kanallar Yüklenemedi"
+			message={hataMesaji(hata)}
+			code={hata?.reason || null}
+			onRetry={hata?.retryable ? handleRetry : null}
+			onCancel={handleBack}
+		/>
 	);
 
 	return (

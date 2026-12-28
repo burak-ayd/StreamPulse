@@ -670,6 +670,11 @@ export default function MovieDetailsScreen() {
 	// için SeasonsSection referansı (bkz. aşağıdaki BackHandler).
 	const seasonsRef = useRef(null);
 
+	const handleClose = useCallback(() => {
+		if (router.canGoBack()) router.back();
+		else router.replace("/(app)");
+	}, [router]);
+
 	useFocusEffect(
 		useCallback(() => {
 			const onBackPress = () => {
@@ -678,8 +683,7 @@ export default function MovieDetailsScreen() {
 				if (seasonsRef.current?.cancelSelection?.()) {
 					return true;
 				}
-				if (router.canGoBack()) router.back();
-				else router.replace("/(app)");
+				handleClose();
 				return true;
 			};
 
@@ -688,7 +692,7 @@ export default function MovieDetailsScreen() {
 				onBackPress,
 			);
 			return () => subscription.remove();
-		}, [router]),
+		}, [handleClose]),
 	);
 
 	const movieItem = useMemo(() => {
@@ -931,12 +935,20 @@ export default function MovieDetailsScreen() {
 
 	// Error state
 	if (error && !content) {
-		return <ErrorState error={error} onRetry={retryDetail} />;
+		return (
+			<ErrorState error={error} onRetry={retryDetail} onCancel={handleClose} />
+		);
 	}
 
 	// Content not found
 	if (!content) {
-		return <ErrorState error="İçerik bulunamadı" onRetry={apiRefetch} />;
+		return (
+			<ErrorState
+				error="İçerik bulunamadı"
+				onRetry={apiRefetch}
+				onCancel={handleClose}
+			/>
+		);
 	}
 
 	/*

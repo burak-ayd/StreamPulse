@@ -432,9 +432,14 @@ export default function DownloadConfigModal({
 							<View style={styles.centerBox}>
 								<Ionicons name="alert-circle-outline" size={34} color={Palette.error} />
 								<Text style={[styles.hint, { color: mutedColor }]}>{loadError}</Text>
-								<TVPressable style={styles.retryBtn} onPress={loadSources}>
-									<Text style={styles.retryText}>Tekrar Dene</Text>
-								</TVPressable>
+								<View style={styles.errorButtonsRow}>
+									<TVPressable style={styles.retryBtn} onPress={loadSources}>
+										<Text style={styles.retryText}>Tekrar Dene</Text>
+									</TVPressable>
+									<TVPressable style={styles.retryBtn} onPress={() => onClose?.()}>
+										<Text style={styles.retryText}>İptal</Text>
+									</TVPressable>
+								</View>
 							</View>
 						) : (
 							<>
@@ -622,6 +627,7 @@ const styles = StyleSheet.create({
 		borderRadius: 10,
 	},
 	retryText: { color: Palette.onPrimaryContainer, fontFamily: FontFamily.bold, fontSize: 13 },
+	errorButtonsRow: { flexDirection: "row", gap: 10, marginTop: 4 },
 	footer: { padding: 14 },
 	startBtn: {
 		flexDirection: "row",

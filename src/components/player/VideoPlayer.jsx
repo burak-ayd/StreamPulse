@@ -1,4 +1,5 @@
 import { FontFamily, Palette } from "@/constants/theme";
+import { reportError } from "@/services/errorReporter";
 import TVPressable from "@/components/common/TVPressable";
 import { usePlayerSettings } from "@/context/PlayerSettingsContext";
 import { useTVRemote } from "@/hooks/useTVRemote";
@@ -336,6 +337,30 @@ export default function VideoPlayer({
 		() => sources[activeSourceIndex] || null,
 		[sources, activeSourceIndex],
 	);
+
+	// Oynatma hatası panele bildirilir (sunucu logunda görünmez:
+	// karar istemcide, medya oynatıcının `onError`'ında doğar).
+	useEffect(() => {
+		if (!hasError) return;
+		reportError({
+			message: errorMessage || "Oynatma hatası",
+			action: isLive ? "canli_oynatma" : "oynatma",
+			plugin,
+			extra: {
+				kaynak: currentSourceData?.result?.name || null,
+				url: currentSourceData?.result?.url || null,
+				canli: Boolean(isLive),
+				kaynakSayisi: sources.length,
+			},
+		});
+	}, [
+		hasError,
+		errorMessage,
+		isLive,
+		plugin,
+		currentSourceData,
+		sources.length,
+	]);
 
 	// ── Kalite (video varyantı) seçimi ────────────────────────
 	/*
@@ -2444,6 +2469,21 @@ export default function VideoPlayer({
 								</TVPressable>
 							</AppPeekMenu>
 						)}
+						{onClose ? (
+							<TVPressable
+								style={styles.retryButton}
+								focusedStyle={styles.retryButtonFocused}
+								onPress={onClose}>
+								<Ionicons
+									name="close"
+									size={18}
+									color="#FFFFFF"
+								/>
+								<Text style={styles.retryButtonText}>
+									İptal
+								</Text>
+							</TVPressable>
+						) : null}
 						<TVPressable
 							autoFocus={sources.length <= 1}
 							style={styles.retryButton}
@@ -2480,7 +2520,7 @@ export default function VideoPlayer({
 								color="#FFFFFF"
 							/>
 							<Text style={styles.retryButtonText}>
-								Yeniden Dene
+								Tekrar Dene
 							</Text>
 						</TVPressable>
 					</View>

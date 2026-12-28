@@ -20,12 +20,14 @@ import {
 	Inter_700Bold,
 	useFonts,
 } from "@expo-google-fonts/inter";
-import { Stack } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { startNetworkQualityWatch } from "@/utils/imageQuality";
 import { pushTepkisiBagla } from "@/services/pushApi";
+import { setAction } from "@/services/errorReporter";
+import AppErrorBoundary from "@/components/common/AppErrorBoundary";
 
 /*
  * ⚠️ Bu import YALNIZCA isimler için değil: modül YÜKLENİRKEN
@@ -47,7 +49,20 @@ function OtaUpdateWatcher() {
 	return null;
 }
 
+/**
+ * Geçerli rotayı hata raporlarına `action` olarak yazar
+ * ("ne yaparken hata oluştu" sorusunun cevabı).
+ */
+function RouteActionWatcher() {
+	const pathname = usePathname();
+	useEffect(() => {
+		setAction(pathname || "/");
+	}, [pathname]);
+	return null;
+}
+
 export default function RootLayout() {
+	const router = useRouter();
 	const [splashVisible, setSplashVisible] = useState(true);
 	/*
 	 * Yeni tasarımın tek fontu Inter. Font yüklenmeden içerik çizilirse
@@ -183,6 +198,7 @@ export default function RootLayout() {
 			<AppFeedbackProvider>
 			<TVFocusProvider>
 			<OtaUpdateWatcher />
+			<RouteActionWatcher />
 			{/*
 			 * AppUpdateProvider en dışta: hem banner hem ayarlar satırı
 			 * aynı güncelleme durumunu okusun diye tek doğruluk kaynağı
@@ -220,6 +236,8 @@ export default function RootLayout() {
 									 * efekti kumandaya gecikme olarak yansıyor ve
 									 * akıcılığı düşürüyor.
 									 */}
+									<AppErrorBoundary
+										onCancel={() => router.replace("/")}>
 									<Stack
 										screenOptions={{
 											headerShown: false,
@@ -231,6 +249,7 @@ export default function RootLayout() {
 											},
 										}}
 									/>
+									</AppErrorBoundary>
 									{/* absolute banner + modal: düzen akışına dokunmaz. */}
 									<UpdateBanner />
 									<UpdateSheet />

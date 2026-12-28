@@ -1,6 +1,7 @@
 import { FontFamily, Palette } from "@/constants/theme";
 import VideoPlayer from "@/components/player/VideoPlayer";
 import { extractVideoSources, fetchPluginDetail } from "@/services/api";
+import { reportError } from "@/services/errorReporter";
 import {
 	LIVE_ERROR_REASON,
 	fetchLiveStreams,
@@ -20,6 +21,7 @@ import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { Stack, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import ErrorScreen from "@/components/common/ErrorScreen";
 import TVPressable from "@/components/common/TVPressable";
 import {
 	ActivityIndicator,
@@ -275,6 +277,14 @@ const [sources, setSources] = useState([]);
 			? "Oynatılacak video bağlantısı bulunamadı."
 			: null,
 	);
+	// Hata ekranındaki teknik kod (reason / HTTP / istisna adı).
+	const [errorKodu, setErrorKodu] = useState(
+		!targetUrl && !liveKanalId ? "no-source" : null,
+	);
+	const hataGoster = useCallback((mesaj, kod = null) => {
+		setError(mesaj);
+		setErrorKodu(kod);
+	}, []);
 	// Film/dizi kaynak taraması: `extractVideoSources` 30 sn'de iptal eder.
 	// Canlı TV'de extractor zinciri yok; sayaç gösterilmez.
 	useEffect(() => {
@@ -514,13 +524,14 @@ const [sources, setSources] = useState([]);
 	);
 	const loadSources = useCallback(async ({ force = false } = {}) => {
 		if (!targetUrl && !liveKanalId) {
-			setError("Oynatılacak video bağlantısı bulunamadı.");
+			hataGoster("Oynatılacak video bağlantısı bulunamadı.", "no-source");
 			setLoading(false);
 			return;
 		}
 		try {
 			setLoading(true);
 			setError(null);
+			setErrorKodu(null);
 			const {
 				kaynaklar: extracted,
 				hata: kaynakHatasi,
@@ -581,11 +592,17 @@ const [sources, setSources] = useState([]);
 				setSources([]);
 				setEmbedUrl(embed[0].result.url);
 			} else {
-				setError(kaynakHatasiMesaji(kaynakHatasi, elenen));
+				hataGoster(
+					kaynakHatasiMesaji(kaynakHatasi, elenen),
+					kaynakHatasi || (elenen > 0 ? "embed-only" : "no-source"),
+				);
 			}
 		} catch (err) {
 			console.error("Player loadSources error:", err);
-			setError("Video kaynakları alınırken bir hata oluştu.");
+			hataGoster(
+				"Video kaynakları alınırken bir hata oluştu.",
+				err?.message || "loadSources",
+			);
 		} finally {
 			setLoading(false);
 		}
@@ -603,6 +620,7 @@ const [sources, setSources] = useState([]);
 		params.plugin,
 		kaynaklariGetir,
 		kaynakHatasiMesaji,
+		hataGoster,
 	]);
 	useEffect(() => {
 		// Video oynatıcı açıldığında yatay moda kilitlenir, çıkarken
@@ -645,14 +663,20 @@ const [sources, setSources] = useState([]);
 						setSources([]);
 						setEmbedUrl(embed[0].result.url);
 					} else {
-						setError(kaynakHatasiMesaji(kaynakHatasi, elenen));
+						hataGoster(
+							kaynakHatasiMesaji(kaynakHatasi, elenen),
+							kaynakHatasi || (elenen > 0 ? "embed-only" : "no-source"),
+						);
 					}
 				},
 			)
 			.catch((err) => {
 				if (!isMounted) return;
 				console.error("Player loadSources error:", err);
-				setError("Video kaynakları alınırken bir hata oluştu.");
+				hataGoster(
+					"Video kaynakları alınırken bir hata oluştu.",
+					err?.message || "loadSources",
+				);
 			})
 			.finally(() => {
 				if (isMounted) setLoading(false);
@@ -672,6 +696,7 @@ const [sources, setSources] = useState([]);
 		seriesInfo,
 		kaynaklariGetir,
 		kaynakHatasiMesaji,
+		hataGoster,
 	]);
 	/**
 	 * Sonraki bölüme geç.
@@ -749,6 +774,30 @@ const [sources, setSources] = useState([]);
 		if (embedUrl) embedAc(embedUrl);
 	}, [embedUrl, embedAc]);
 
+	// Oynatma hatasını panele bildir (API hatalarını `errorReporter`
+	// zaten `fetch` sarmalayıcısından yakalar; buradaki kaynak/oynatma
+	// kararları istemcide doğar ve sunucu logunda görünmez).
+	useEffect(() => {
+		if (!error) return;
+		reportError({
+			message: error,
+			action: isCanli ? "canli_oynatma" : "oynatma",
+			plugin: params.plugin || seriesInfo?.plugin || null,
+			extra: {
+				kod: errorKodu,
+				canli: Boolean(isCanli),
+				contentId: contentId || null,
+			},
+		});
+	}, [
+		error,
+		errorKodu,
+		isCanli,
+		contentId,
+		params.plugin,
+		seriesInfo?.plugin,
+	]);
+
 	/** Canlıda "Yeniden Dene": önbelleği atlayıp taze akış listesi ister. */
 	const canliyiYenidenDene = useCallback(() => {
 		setReloadNonce((n) => n + 1);
@@ -795,30 +844,13 @@ const [sources, setSources] = useState([]);
 				</View>
 			)}
 			{!loading && error && (
-				<View style={styles.centerContainer}>
-					<Ionicons name="alert-circle-outline" size={60} color="#FF453A" />
-					<Text style={styles.errorTitle}>Kaynak Bulunamadı</Text>
-					<Text style={styles.errorDescription}>{error}</Text>
-					<View style={styles.errorButtonsRow}>
-						<TVPressable
-							autoFocus={true}
-							style={styles.retryButton}
-							focusedStyle={styles.retryButtonFocused}
-							onPress={() => loadSources()}
-						>
-							<Ionicons name="refresh" size={18} color="#FFFFFF" />
-							<Text style={styles.buttonText}>Tekrar Dene</Text>
-						</TVPressable>
-						<TVPressable
-							style={styles.backButton}
-							focusedStyle={styles.backButtonFocused}
-							onPress={handleClose}
-						>
-							<Ionicons name="arrow-back" size={18} color="#FFFFFF" />
-							<Text style={styles.buttonText}>Geri Dön</Text>
-						</TVPressable>
-					</View>
-				</View>
+				<ErrorScreen
+					title="Kaynak Bulunamadı"
+					message={error}
+					code={errorKodu}
+					onRetry={() => loadSources()}
+					onCancel={handleClose}
+				/>
 			)}
 			{!loading && !error && embedUrl && (
 				<View style={styles.centerContainer}>

@@ -19,6 +19,7 @@
  */
 
 import BottomNavigation from "@/components/BottomNavigation";
+import ErrorScreen from "@/components/common/ErrorScreen";
 import TVPressable from "@/components/common/TVPressable";
 import CategoryCard, {
 	gridCardStride,
@@ -641,30 +642,12 @@ export default function CategoryScreen() {
             ))}
           </View>
         ) : error && items.length === 0 ? (
-          <View style={styles.center}>
-            <Ionicons
-              name="cloud-offline-outline"
-              size={40}
-              color={Palette.onSurfaceVariant}
-            />
-            <Text style={[styles.errorText, { color: Palette.onSurface }]}>
-              Kategori yüklenemedi
-            </Text>
-            <TVPressable
-              onPress={handleRetry}
-              focusedStyle={styles.retryFocused}
-              style={[
-                styles.retryBtn,
-                { borderColor: Palette.primaryContainer },
-              ]}
-            >
-              <Text
-                style={[styles.retryText, { color: Palette.primaryContainer }]}
-              >
-                Tekrar Dene
-              </Text>
-            </TVPressable>
-          </View>
+          <ErrorScreen
+            title="Kategori Yüklenemedi"
+            message={error}
+            onRetry={handleRetry}
+            onCancel={handleBack}
+          />
         ) : isEmpty ? (
           <View style={styles.center}>
             <Ionicons
