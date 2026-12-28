@@ -68,6 +68,11 @@ let _flushTimer = null;
 let _lastSig = { sig: "", at: 0 };
 /** @type {number[]} son gönderim damgaları (istemci tarafı hız sınırı) */
 let _sentAt = [];
+/**
+ * Raporlama zinciri çalışırken `console.warn/error` köprüsünün tekrar
+ * rapor üretmesini engeller (sonsuz döngü koruması).
+ */
+let _icCalisma = 0;
 
 function uuid() {
 	return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
@@ -236,6 +241,7 @@ function mutateQueue(fn) {
  * }} input
  */
 export function reportError(input = {}) {
+	_icCalisma += 1;
 	try {
 		const payload = buildPayload(input);
 		const sig = `${payload.level}|${payload.message}|${payload.action || ""}|${payload.endpoint || ""}`;
@@ -248,6 +254,8 @@ export function reportError(input = {}) {
 		mutateQueue((liste) => [...liste, payload]).then(scheduleFlush);
 	} catch {
 		/* raporlama akışı bozamaz */
+	} finally {
+		_icCalisma -= 1;
 	}
 }
 
@@ -413,6 +421,71 @@ function installGlobalHandler() {
 	EU.__streamPulseErrorPatched = true;
 }
 
+/**
+ * `console.warn` / `console.error`'ı rapora bağlar.
+ *
+ * ── Neden? ────────────────────────────────────────────────────────
+ * "Ekrana hata basmayan hatalar" (ör. kaynak düştü → sıradaki kaynağa
+ * sessizce geçildi, senkron yazılamadı, önbellek bozuk) kodda
+ * `console.warn` ile geçiyor; kullanıcı hiçbir şey görmediği için panelde
+ * de hiçbir şey görünmüyordu. Ekran ÇIKMAYAN her hata buradan panele düşer.
+ *
+ * Gürültü `reportError`'daki 30 sn dedupe + kuyruk/hız sınırıyla kesilir;
+ * React'in geliştirme uyarıları ("Warning: ...") bilerek atlanır.
+ */
+function installConsoleBridge() {
+	if (globalThis.__streamPulseConsolePatched) return;
+	globalThis.__streamPulseConsolePatched = true;
+
+	const atla = (metin) =>
+		!metin ||
+		metin.length < 4 ||
+		/^(Warning:|Each child in a |Cannot update a component|Found screens with the same name|An update to )/.test(
+			metin,
+		);
+
+	const metneCevir = (deger) => {
+		if (typeof deger === "string") return deger;
+		if (deger instanceof Error) return deger.message || String(deger);
+		if (deger == null) return "";
+		try {
+			return JSON.stringify(deger).slice(0, 300);
+		} catch {
+			return String(deger).slice(0, 300);
+		}
+	};
+
+	const kur = (metod, seviye) => {
+		const orijinal = console?.[metod];
+		if (typeof orijinal !== "function") return;
+		console[metod] = function (...args) {
+			try {
+				if (_icCalisma === 0) {
+					const metin = args
+						.map(metneCevir)
+						.filter(Boolean)
+						.join(" ")
+						.trim();
+					if (!atla(metin)) {
+						const hata = args.find((a) => a instanceof Error);
+						reportError({
+							level: seviye,
+							message: metin.slice(0, 1000),
+							error: hata,
+						});
+					}
+				}
+			} catch {
+				/* köprü asla console'u bozamaz */
+			}
+			return orijinal.apply(console, args);
+		};
+	};
+
+	kur("warn", "warning");
+	kur("error", "error");
+}
+
 let _installed = false;
 
 /** Modül yüklenirken bir kez kurulur; tekrar çağrı etkisizdir. */
@@ -421,6 +494,7 @@ export function initErrorReporter() {
 	_installed = true;
 	installFetchPatch();
 	installGlobalHandler();
+	installConsoleBridge();
 	// Önceki oturumdan kalan raporlar varsa gönder.
 	scheduleFlush();
 }
