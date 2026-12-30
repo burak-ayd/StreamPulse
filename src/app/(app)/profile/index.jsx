@@ -315,6 +315,7 @@ export default function ProfileScreen() {
 						poster: item.poster,
 						id: item.id,
 						type: item.type || "movie",
+						plugin: resolvePluginName(item) || undefined,
 						seriesId: item.seriesId,
 						season: item.season,
 						episode: item.episode,

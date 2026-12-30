@@ -1778,12 +1778,11 @@ export async function markEpisodeComplete(
 					: null);
 			// resolvePluginName'den geç: "S231"/"s231" yazımlı eski kayıtlar
 			// ham adla detay fetch'i 404'te sessizce düşürüyor (Tur 12).
-			const hamPName =
-				currentItem.plugin ||
+			// URL alan adı biliniyorsa kayıttaki plugin'den önce gelir.
+			const pName =
+				resolvePluginName({ plugin: currentItem.plugin, url: sUrl }) ||
 				(await getSelectedPlatform())?.name ||
 				"hdfilmcehennemi";
-			const pName =
-				resolvePluginName({ plugin: hamPName }) || hamPName;
 
 			if (sUrl && pName) {
 				try {

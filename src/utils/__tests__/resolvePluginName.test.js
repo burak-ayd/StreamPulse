@@ -41,6 +41,43 @@ test("emptyReturnsNull", () => {
 	assert.equal(resolvePluginName({}), null);
 });
 
+test("urlHostOverridesPoisonedPluginField", () => {
+	// Seçili platform fallback'iyle yazılmış yanlış plugin alanı (404 nedeni).
+	assert.equal(
+		resolvePluginName({
+			plugin: "HDFilmCehennemi",
+			url: "https://www.fullhdfilmizlesene.now/film/recep-ivedik-8/",
+		}),
+		"fullhdfilmizlesene",
+	);
+	assert.equal(
+		resolvePluginName({
+			plugin: "HDFilmCehennemi",
+			url: "https://dizipal1615.com/bolum/cirak-2x1",
+		}),
+		"dizipal",
+	);
+});
+
+test("urlHostMatchIgnoresPath", () => {
+	assert.equal(
+		resolvePluginName({
+			url: "https://www.fullhdfilmizlesene.now/film/dizipal-avcisi/",
+		}),
+		"fullhdfilmizlesene",
+	);
+});
+
+test("moreSpecificBrandPluginKept", () => {
+	assert.equal(
+		resolvePluginName({
+			plugin: "DiziPalPlus",
+			url: "https://dizipal2339.com/bolum/x",
+		}),
+		"DiziPalPlus",
+	);
+});
+
 test("normalizePluginValueBadges", () => {
 	// Case-insensitive: "S231" yazımlı eski kayıt eşleşmeli (Tur 12).
 	assert.equal(resolvePluginName({ plugin: "S231" }), "hdfilmcehennemi");

@@ -37,34 +37,62 @@ function fixPluginValue(plugin) {
 	return plugin;
 }
 
+/** URL'nin alan adı (protokol yoksa metnin kendisi). */
+function hostOf(rawUrl) {
+	const s = String(rawUrl);
+	const m = s.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i);
+	return (m ? m[1] : s).toLowerCase();
+}
+
+/** Alan adından bilinen eklenti adı (yoksa null). Yol adı yanlış eşleşmesin. */
+function pluginFromUrl(rawUrl) {
+	if (!rawUrl) return null;
+	const host = hostOf(rawUrl);
+	for (const [prefix, plugin] of MIRROR_PLUGIN_PREFIXES) {
+		if (host.includes(prefix)) return plugin;
+	}
+	for (const name of KNOWN_PLUGINS) {
+		if (host.includes(name)) return name;
+	}
+	return null;
+}
+
 /**
  * @param {object|null} item — {plugin?, url?, seriesUrl?, id?}
  * @returns {string|null} eklenti adı ya da null (tahmin yok)
- */export function resolvePluginName(item) {
+ */
+export function resolvePluginName(item) {
 	if (!item) return null;
-	// `pluginName` alanı native indirme kayıtlarında kullanılıyor.
-	if (item.pluginName && typeof item.pluginName === "string") {
-		const cozulen = fixPluginValue(item.pluginName);
-		if (cozulen) return cozulen;
-	}
-	if (item.plugin && typeof item.plugin === "string") {
-		return fixPluginValue(item.plugin);
-	}
 	const rawUrl =
 		item.url ||
 		item.seriesUrl ||
 		(typeof item.id === "string" ? item.id : "");
-	if (!rawUrl) return null;
-	const lower = String(rawUrl).toLowerCase();
+	const urlPlugin = pluginFromUrl(rawUrl);
 
-	for (const [prefix, plugin] of MIRROR_PLUGIN_PREFIXES) {
-		if (lower.includes(prefix)) return plugin;
+	let stored = null;
+	// `pluginName` alanı native indirme kayıtlarında kullanılıyor.
+	if (item.pluginName && typeof item.pluginName === "string") {
+		stored = fixPluginValue(item.pluginName);
 	}
-	for (const name of KNOWN_PLUGINS) {
-		if (lower.includes(name)) return name;
+	if (!stored && item.plugin && typeof item.plugin === "string") {
+		stored = fixPluginValue(item.plugin);
+	}
+
+	// URL'nin alan adı kaynağın kendisini söyler; kayıttaki `plugin` seçili
+	// platform fallback'iyle yazılmış eski/yanlış kayıt olabilir (404).
+	// Aynı markanın daha özel adı ("DiziPalPlus") korunur.
+	if (urlPlugin) {
+		if (
+			stored &&
+			stored !== urlPlugin &&
+			stored.toLowerCase().startsWith(urlPlugin)
+		) {
+			return stored;
+		}
+		return urlPlugin;
 	}
 	// Bilinmeyen host → tahmin YOK (madde 5'in kök nedeni buydu).
-	return null;
+	return stored;
 }
 
 /** Rozet/listeler için: ham yansı adı ("S231") çözülür; bilinmiyorsa ham

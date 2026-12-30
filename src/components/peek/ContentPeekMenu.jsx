@@ -9,6 +9,7 @@ import { useDownload } from "@/context/DownloadContext";
 import { useLibraryStatus } from "@/context/LibraryStatusContext";
 import { fetchPluginDetail } from "@/services/api";
 import { isSeriesContent, typeLabel } from "@/utils/mediaType";
+import { resolvePluginName } from "@/utils/pluginName";
 import { setContentLibraryList, toggleFavorite } from "@/utils/storage";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -79,9 +80,10 @@ export function ContentMenuBody({
 	const [notificationOn, setNotificationOn] = useState(false);
 		const fetchRef = useRef(null);
 
+	const targetPlatform = resolvePluginName(item) || platformName;
+
 	const ensureDetail = async () => {
 		if (fetchRef.current) return fetchRef.current;
-		const targetPlatform = item?.plugin || platformName;
 		if (!item?.url || !targetPlatform) return item;
 		fetchRef.current = fetchPluginDetail(targetPlatform, item.url)
 			.then((details) => {
@@ -195,7 +197,7 @@ export function ContentMenuBody({
 				url: playUrl,
 				title,
 				subtitle,
-				plugin: detail.plugin || platformName,
+				plugin: detail.plugin || targetPlatform,
 				movieId: id,
 			},
 		});
@@ -211,7 +213,7 @@ export function ContentMenuBody({
 			pathname: "/(app)/MovieDetails/[id]",
 			params: {
 				id: encodeURIComponent(detail.url || id),
-				plugin: detail.plugin || platformName,
+				plugin: detail.plugin || targetPlatform,
 				movieData: JSON.stringify(detail),
 			},
 		});
@@ -256,7 +258,7 @@ export function ContentMenuBody({
 				id,
 				url: detail.url,
 				title,
-				plugin: detail.plugin || platformName,
+				plugin: detail.plugin || targetPlatform,
 				poster_url: posterUri,
 				seasons: detail.seasons,
 			},

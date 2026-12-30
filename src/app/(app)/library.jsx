@@ -12,7 +12,6 @@ import {
 	getEpisodeKey,
 	getFavorites,
 	getHiddenLibraryItems,
-	getSelectedPlatform,
 	getSeriesTotalEpisodesMap,
 	getWatchHistory,
 	getWatchlist,
@@ -241,7 +240,6 @@ export default function LibraryScreen() {
 	// Kitaplıktan kaldırılan (gizlenen) içerikler — yalnızca görünürlük
 	// filtresi; izlenme verisi silinmez (bkz. storage.hideLibraryItem).
 	const [hiddenItems, setHiddenItems] = useState([]);
-	const [activePlatformName, setActivePlatformName] = useState(null);
 
 	// Android TV Kumanda Geri Tuşu: Açık modal varsa kapat; önceki ekran varsa ona dön, yoksa ana sayfa
 	useFocusEffect(
@@ -279,14 +277,13 @@ export default function LibraryScreen() {
 	// Verileri AsyncStorage'dan yükle
 	const loadLibraryData = useCallback(async () => {
 		try {
-			const [cw, wl, fav, hist, totals, platform, hidden] =
+			const [cw, wl, fav, hist, totals, hidden] =
 				await Promise.all([
 					getContinueWatching(),
 					getWatchlist(),
 					getFavorites(),
 					getWatchHistory(),
 					getSeriesTotalEpisodesMap(),
-					getSelectedPlatform(),
 					getHiddenLibraryItems(),
 				]);
 			setContinueWatchingList(Array.isArray(cw) ? cw : []);
@@ -297,7 +294,6 @@ export default function LibraryScreen() {
 				totals && typeof totals === "object" ? totals : {},
 			);
 			setHiddenItems(Array.isArray(hidden) ? hidden : []);
-			setActivePlatformName(platform?.name || null);
 		} catch (error) {
 			console.error("Kitaplık yükleme hatası:", error);
 		}
@@ -378,7 +374,7 @@ export default function LibraryScreen() {
 						url: item.seriesUrl || item.seriesId || item.url,
 						type: "series",
 						content_type: "series",
-						plugin: normalizePluginValue(item.plugin || activePlatformName),
+						plugin: normalizePluginValue(item.plugin),
 						rating: item.rating,
 						genre: item.genre || item.tagline,
 						updatedAt: item.updatedAt || item.watchedAt,
@@ -526,7 +522,7 @@ export default function LibraryScreen() {
 					return item;
 				})
 		);
-	}, [watchHistoryList, seriesTotalsMap, activePlatformName, hiddenItems]);
+	}, [watchHistoryList, seriesTotalsMap, hiddenItems]);
 
 	// Aktif sekmeye göre ham liste seçimi
 	const rawTabItems = useMemo(() => {
@@ -764,7 +760,7 @@ export default function LibraryScreen() {
 			item.url;
 
 		const itemId = item.seriesId || item.id || targetUrl;
-		const plugin = item.plugin || activePlatformName;
+		const plugin = item.plugin || undefined;
 
 		const movieWithPlugin = {
 			...item,

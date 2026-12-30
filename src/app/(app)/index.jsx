@@ -31,7 +31,10 @@ import {
 } from "@/utils/storage";
 import { useReactiveData } from "@/utils/storageListener";
 import { localMediaExists } from "@/utils/localPlayback";
-import { normalizePluginValue } from "@/utils/pluginName";
+import {
+	normalizePluginValue,
+	resolvePluginName,
+} from "@/utils/pluginName";
 import BottomNavigation from "@components/BottomNavigation";
 import { useFocusCentering } from "@/hooks/useFocusCentering";
 import { useNavLayout } from "@/hooks/useNavLayout";
@@ -428,7 +431,7 @@ export default function Index() {
 
 			let movieWithPlugin = {
 				...movie,
-				plugin: movie.plugin || selectedPlatform?.name,
+				plugin: resolvePluginName(movie) || undefined,
 			};
 
 			/*
@@ -475,7 +478,7 @@ export default function Index() {
 				},
 			});
 		},
-		[router, selectedPlatform],
+		[router],
 	);
 
 	// Uzun basma artık kartın kendi peek menüsünü açar (ContentPeekMenu).
@@ -504,7 +507,7 @@ export default function Index() {
 						seriesId: item.seriesId,
 						seriesUrl: item.seriesUrl,
 						seriesTitle: item.seriesTitle || item.title,
-						plugin: item.plugin || selectedPlatform?.name,
+						plugin: resolvePluginName(item) || selectedPlatform?.name,
 						season: item.season,
 						episode: item.episode,
 						episodeTitle: item.episodeTitle,
