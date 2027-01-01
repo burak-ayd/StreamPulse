@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+import { createContinueWatchingBatcher } from "@/utils/continueWatchingBatcher";
+import { notifyStorageChange } from "@/utils/storageListener";
 import {
 	addToWatchHistory,
 	markEpisodeComplete,
 	removeContinueWatching,
 	saveContinueWatching,
+	STORAGE_KEYS,
 } from "@/utils/storage";
 
 /**
@@ -96,6 +100,20 @@ export default function useWatchProgress({
 	resumeTarget = 0,
 	onProgress,
 }) {
+	/*
+	 * Mikro-batch (T1.3): ilerleme 5 sn'lik adımlarda bellekte kuyruklanır;
+	 * AsyncStorage yazımı + `notifyStorageChange` seyrek noktalarda (30 sn,
+	 * duraklatma, arka plan, çıkış) TEK seferde yapılır. Yazım `silent` →
+	 * bildirimi yalnızca flush başına bir kez buradaki `notify` yayar.
+	 */
+	const [batcher] = useState(() =>
+		createContinueWatchingBatcher({
+			write: (item) => saveContinueWatching(item, { silent: true }),
+			notify: () =>
+				notifyStorageChange(STORAGE_KEYS.CONTINUE_WATCHING, null),
+		}),
+	);
+
 	const lastSavedTimeRef = useRef(0);
 	const hasMarkedCompleteRef = useRef(false);
 	const currentTimeRef = useRef(0);
@@ -236,6 +254,8 @@ export default function useWatchProgress({
 		const id = contentId || targetUrl || resolvedUrl;
 		if (!id || isLive || hasMarkedCompleteRef.current) return;
 		hasMarkedCompleteRef.current = true;
+		// Bekleyen eski ilerleme kaydı silinen içeriği listeye geri yazmasın.
+		batcher.cancel();
 
 		const url = recordUrl;
 
@@ -284,6 +304,7 @@ export default function useWatchProgress({
 		subtitle,
 		isLive,
 		resolvedUrl,
+		batcher,
 	]);
 
 	/**
@@ -464,7 +485,7 @@ export default function useWatchProgress({
 			return;
 		}
 
-		saveContinueWatching({
+		batcher.queue({
 			id,
 			title,
 			poster,
@@ -484,6 +505,20 @@ export default function useWatchProgress({
 			totalEpisodes: seriesInfo?.totalEpisodes,
 		});
 	};
+
+	/** Bekleyen ilerlemeyi hemen diske yazar (duraklatma / arka plan). */
+	const flushProgress = useCallback(() => {
+		batcher.flush();
+	}, [batcher]);
+
+	// Uygulama arka plana geçerken (veya odak kaybederken) bekleyen kaydı yaz:
+	// süreç öldürülürse son 30 sn'ye kadarki ilerleme kaybolmasın.
+	useEffect(() => {
+		const sub = AppState.addEventListener("change", (state) => {
+			if (state !== "active") batcher.flush();
+		});
+		return () => sub.remove();
+	}, [batcher]);
 
 	// Bileşen kapanırken son konumu kaydet (kullanıcı geri tuşuyla çıkmış
 	// olabilir; `onProgress` her 5 saniyede bir yazdığı için buradaki
@@ -538,7 +573,7 @@ export default function useWatchProgress({
 				return;
 			}
 
-			saveContinueWatching({
+			batcher.queue({
 				id,
 				title,
 				poster,
@@ -554,6 +589,8 @@ export default function useWatchProgress({
 				episodeTitle: seriesInfo?.episodeTitle,
 				nextEpisode: seriesInfo?.nextEpisode,
 			});
+			// Çıkışta son değer diske hemen yazılsın (30 sn beklemeden).
+			batcher.flush();
 		};
 	}, [
 		contentId,
@@ -566,7 +603,14 @@ export default function useWatchProgress({
 		resolvedUrl,
 		isLive,
 		markComplete,
+		batcher,
 	]);
 
-	return { handleProgress, markComplete, setResumeTarget, noteUserSeek };
+	return {
+		handleProgress,
+		markComplete,
+		setResumeTarget,
+		noteUserSeek,
+		flushProgress,
+	};
 }

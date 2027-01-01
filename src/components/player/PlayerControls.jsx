@@ -1,5 +1,6 @@
 import TVPressable from "@/components/common/TVPressable";
 import { FontFamily, Palette } from "@/constants/theme";
+import { usePlayerClock } from "@/utils/playerClock";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	PanResponder,
@@ -47,9 +48,7 @@ function fmt(seconds) {
  * kırpma yok, dokunmatikte `TVPressable` şeffaftır.
  */
 export default function PlayerControls({
-	currentTime,
 	duration,
-	bufferRatio,
 	isLive,
 	showRemainingTime,
 	onScrubStart,
@@ -64,6 +63,14 @@ export default function PlayerControls({
 	// yalnızca parmak kalkınca yapılır (bkz. aşağıdaki not).
 	const [scrubRatio, setScrubRatio] = useState(null);
 	const [isProgressFocused, setIsProgressFocused] = useState(false);
+
+	// İlerleme durumu küçük store'dan gelir: 500 ms'lik onProgress yalnız
+	// bu çubuğu render eder, VideoPlayer'ın tamamını değil (T1.2).
+	const { currentTime, playableDuration } = usePlayerClock();
+	const bufferRatio =
+		duration > 0
+			? Math.min(1, Math.max(0, playableDuration / duration))
+			: 0;
 
 	const clampRatio = useCallback((r) => Math.max(0, Math.min(1, r)), []);
 

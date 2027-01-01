@@ -1,0 +1,7 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "name": "StreamPulseDeviceTier",
+    "modules": ["expo.modules.devicetier.DeviceTierModule"]
+  }
+}

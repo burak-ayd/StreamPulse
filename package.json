@@ -1,7 +1,7 @@
 {
   "name": "streampulse",
   "main": "expo-router/entry",
-  "version": "1.2.29",
+  "version": "1.2.30",
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo/ui": "~57.0.22",
@@ -77,6 +77,8 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "lint": "expo lint",
+    "test": "node --test src/utils/__tests__/*.test.js",
+    "test:android": "cd android && gradlew.bat :StreamPulseStreamDownloader:testDebugUnitTest :StreamPulseDeviceTier:testDebugUnitTest :StreamPulseStreamProxy:testDebugUnitTest",
     "build:android:apk": "node scripts/build.js apk",
     "build:android:aab": "node scripts/build.js aab",
     "web": "expo start --web",

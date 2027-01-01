@@ -1,4 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
+import { Platform } from "react-native";
+import { proxyPort, proxyUrl } from "@/utils/streamProxy";
+import { shouldProxySource } from "@/utils/streamProxyCore";
 import { DEFAULT_SUBTITLE_UA } from "./useSubtitles";
 
 /**
@@ -21,26 +24,22 @@ export default function useVideoSource({
 	activeSourceIndex,
 	currentSourceData,
 	onFormatOverride,
-	// Sabit kalite seçimi: seçilen varyant için yazılan yerel master URI'si.
-	urlOverride = null,
-	// Kalite kararı henüz kesinleşmedi (bkz. VideoPlayer: kaliteBekleniyor).
-	// True iken kaynak ÜRETİLMEZ: oynatıcı master ile başlayıp sonra yerel
-	// kalite-master'a geçince aynı video için yeniden kuruluyordu
-	// (Init → Release → Init, manifest iki kez çekiliyordu).
-	qualityPending = false,
 	// Aynı kaynağı YENİDEN başlatma sayacı (bkz. `VideoPlayer` →
 	// `switchSourceTo`): URI değişmese de anahtar değişsin diye.
 	restartNonce = 0,
+	// Yerel vekil kapısı (bkz. `shouldProxySource`): canlı yayın ve MP4 dışı.
+	isLive = false,
+	localProxyEnabled = false,
 }) {
 	const [overrideType, setOverrideType] = useState(null);
 	const [formatRetryRef, setFormatRetryRef] = useState(false);
 
 	const videoSource = useMemo(() => {
 		if (!currentSourceData?.result?.url) return null;
-		if (qualityPending) return null;
 
-		// Kalite seçimi aktifse yerel master oynatılır (tek varyant → sabit kalite).
-		const streamUrl = urlOverride || currentSourceData.result.url;
+		// Kalite seçimi artık `<Video selectedVideoTrack>` ile yapılır (bkz.
+		// `qualityTrack.js`): kaynak DAİMA tek master URL'dir.
+		const streamUrl = currentSourceData.result.url;
 		const headers = { ...(currentSourceData.result.headers || {}) };
 
 		if (currentSourceData.result.referer && !headers.Referer) {
@@ -57,7 +56,8 @@ export default function useVideoSource({
 				.join("; ");
 		}
 
-		// `overrideType` öncegelir: hata kurtarma bu değeri yazar.
+		// `overrideType` öncegelir: hata kurtarma bu değeri yazar; tür algılama
+		// ve vekil kapısı bu yolda atlanır.
 		if (overrideType !== null) return { uri: streamUrl, headers, type: overrideType };
 		const isExplicitProgressive =
 			/\.(mp4|mkv|webm|avi|flv|mov)(\?.*)?$/i.test(streamUrl) ||
@@ -99,9 +99,38 @@ export default function useVideoSource({
 		if (isExplicitHls) type = "m3u8";
 		else if (isExplicitProgressive) type = "mp4";
 
+		/*
+		 * Yerel vekil (Faz 4): yalnız Android + ayar açık + VOD HLS. HLS kararı
+		 * uygulamanın kendi algısından (`isExplicitHls`) gelir: gerçek
+		 * kaynaklar çoğu kez `.m3u8` uzantısı taşımaz (`.../hls-proxy?u=...
+		 * master.txt` gibi). Başlıklar `proxyUrl`'e verilir — CDN'e vekil koyar,
+		 * `source.headers` boş kalır (RNV başlık taşıma yükü gider). Port
+		 * yoksa/hata olursa sessizce doğrudan CDN. Canlı ve MP4 kapıdan
+		 * geçmez (`shouldProxySource`).
+		 */
+		let uri = streamUrl;
+		let sourceHeaders = headers;
+		if (
+			shouldProxySource({
+				platformOS: Platform.OS,
+				localProxyEnabled,
+				isLive,
+				uri: streamUrl,
+				isHls: isExplicitHls,
+				port: proxyPort(),
+			})
+		) {
+			const proxied = proxyUrl(streamUrl, headers);
+			if (proxied) {
+				uri = proxied;
+				sourceHeaders = {};
+				console.log("[vekil] kaynak=proxy");
+			}
+		}
+
 		// Harici altyazılar buraya verilmiyor — bkz. `useSubtitles` başlığı.
-		return { uri: streamUrl, headers, type };
-	}, [currentSourceData, overrideType, urlOverride, qualityPending]);
+		return { uri, headers: sourceHeaders, type };
+	}, [currentSourceData, overrideType, localProxyEnabled, isLive]);
 
 	/** Biçim hatası sonrası ters türle tekrar dene. */
 	const toggleOverrideType = useCallback(() => {
@@ -127,14 +156,16 @@ export default function useVideoSource({
 	 * geçiş sessizce yutulur (ekranda "Kaynak yükleniyor..." kalır).
 	 * İndeks, aynı adreste bile yeni oynatıcı örneği garantiler.
 	 *
-	 * ⚠️ KAYNAK URL'si de anahtarda: kalite-master seçiliyken `uri` her içerikte
-	 * AYNI yerel dosya yoludur (`spd-quality-auto.m3u8`). URL olmadan başka bir
-	 * içeriğe geçişte anahtar değişmez, oynatıcı yeniden kurulmaz ve önceki
-	 * içerik sesiyle birlikte oynamaya devam eder.
+	 * ⚠️ Kaynak URL'si (`videoSource.uri`) de anahtarda: farklı içeriğe
+	 * geçişte oynatıcı yeniden kurulur.
+	 *
+	 * ⚠️ Vekil portu `proxyPort()` memo bağımlılığı DEĞİL: port ilk oynatma
+	 * sırasında async gelir, bağımlılık olsaydı oynatma ortasında
+	 * CDN→vekil geçişi `<Video>`'yu yeniden kurardı. Port oturum boyunca
+	 * sabit (önbellekli) olduğundan URI'deki port anahtarı da sabit tutar.
 	 */
-	const kaynakAnahtari = currentSourceData?.result?.url || "";
 	const key = videoSource
-		? `${activeSourceIndex}-${restartNonce}-${kaynakAnahtari}-${videoSource.uri}_${videoSource.type || "auto"}_${overrideType || "none"}`
+		? `${activeSourceIndex}-${restartNonce}-${videoSource.uri}_${videoSource.type || "auto"}_${overrideType || "none"}`
 		: `none-${activeSourceIndex}-${restartNonce}`;
 
 	return {

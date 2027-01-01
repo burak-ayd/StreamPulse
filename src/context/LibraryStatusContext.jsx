@@ -7,6 +7,7 @@ import {
 	getWatchlist,
 } from "@/utils/storage";
 import { subscribeStorage } from "@/utils/storageListener";
+import { waitWhileHurried } from "@/utils/focusHurry";
 import {
 	createContext,
 	useCallback,
@@ -81,6 +82,9 @@ export function LibraryStatusProvider({ children }) {
 	const [index, setIndex] = useState(emptyIndex);
 
 	const reload = useCallback(async () => {
+		// Kumandayla odak hızla akarken beş listeyi okuyup tüm ağacı yeniden
+		// çizdirmeyi erteler (en fazla bir hurry penceresi, ≤250 ms).
+		await waitWhileHurried();
 		try {
 			const [watching, planned, history, favorites, hidden] =
 				await Promise.all([

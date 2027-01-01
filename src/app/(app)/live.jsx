@@ -283,17 +283,15 @@ export default function LiveScreen() {
 		startOffset: LIVE_LIST_PAD_TOP,
 	});
 
-	// ── Odak indeksi (FlashList `extraData` için) ──────────────────
-	// Eskiden `renderItem` her render'da yeni `onPress={() => ...}` ve
-	// `onFocus={() => ...}` üretiyordu; `memo(ChannelCard)` bu yüzden
-	// HİÇ çalışmıyordu ve odak her değiştiğinde 303 kartın tamamı
-	// yeniden çiziliyordu (takılmanın ana sebebi). Şimdi:
-	//   • `onPress` stabil (`useCallback`, kanal id'sini parametre alır)
-	//   • `onFocus` stabil (index parametreli)
-	//   • odak durumu `odaktakiIndex` — yalnızca odaklanan + eskisi
-	//     re-render olur (bkz. `renderItem` içindeki `isFocused`).
-	const [odaktakiIndex, setOdaktakiIndex] = useState(-1);
-
+	/*
+	 * Odak durumu EBEVEYN STATE'İ DEĞİL: `TVPressable` kendi `isFocused`
+	 * durumunu tutuyor ve `ChannelCard`'ın çocuk fonksiyonu `focused`
+	 * bayrağını doğrudan oradan alıyor. Eskiden burada `odaktakiIndex`
+	 * tutulup `FlashList`'e `extraData` veriliyordu; her odak hareketi
+	 * tüm ekranı (ızgarayı) yeniden çiziyordu. Artık yalnızca odaklanan
+	 * kart kendi içinde güncellenir. `onPress`/`onFocus` stabil olduğu
+	 * için `memo(ChannelCard)` da tutar.
+	 */
 	const handleCardPress = useCallback(
 		(channel) => {
 			if (!channel?.id) return;
@@ -307,14 +305,6 @@ export default function LiveScreen() {
 			});
 		},
 		[router],
-	);
-
-	const handleCardFocusStable = useCallback(
-		(index) => {
-			setOdaktakiIndex(index);
-			handleCardFocus(index);
-		},
-		[handleCardFocus],
 	);
 
 	// ── İlk açılış: Disk önbelleğinden anında okuma (0ms açılış) + paralel taze veri çekme ──
@@ -485,7 +475,6 @@ export default function LiveScreen() {
 			return;
 		}
 		oncekiFiltreRef.current = { kategori: seciliKategori, arama: aramaSorgusu };
-		setOdaktakiIndex(-1);
 		listRef.current?.scrollToOffset?.({ offset: 0, animated: false });
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- `listRef` stabil ref, dep değil
 	}, [seciliKategori, aramaSorgusu]);
@@ -554,9 +543,8 @@ export default function LiveScreen() {
 	 * 303 kartın tamamı yeniden çiziliyordu — takılma buydu.
 	 *
 	 * Şimdi `onPress`/`onFocus` tek stabil fonksiyon; kart yalnızca
-	 * `channel`/`width`/`isFocused` değişince re-render olur.
-	 * `FlashList`'in `extraData={odaktakiIndex}`'i yalnızca odaklanan
-	 * kartı yeniden çizer.
+	 * `channel`/`width` değişince re-render olur. Odak stili kartın
+	 * içindeki `TVPressable`'dan gelir (bkz. yukarıdaki not).
 	 */
 	const renderItem = useCallback(
 		({ item, index }) => (
@@ -572,20 +560,13 @@ export default function LiveScreen() {
 				<ChannelCard
 					channel={item}
 					width={kartGenisligi}
-					isFocused={index === odaktakiIndex}
 					onPress={handleCardPress}
-					onFocus={handleCardFocusStable}
+					onFocus={handleCardFocus}
 					index={index}
 				/>
 			</View>
 		),
-		[
-			kartGenisligi,
-			sutunSayisi,
-			odaktakiIndex,
-			handleCardPress,
-			handleCardFocusStable,
-		],
+		[kartGenisligi, sutunSayisi, handleCardPress, handleCardFocus],
 	);
 
 	const baslangicKategoriAdi = useMemo(
@@ -815,7 +796,6 @@ export default function LiveScreen() {
 						ref={listRef}
 						key={`live-cols-${sutunSayisi}`}
 						data={kanallar}
-						extraData={odaktakiIndex}
 						renderItem={renderItem}
 						keyExtractor={keyExtractor}
 						numColumns={sutunSayisi}

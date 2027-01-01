@@ -55,24 +55,36 @@ export function getDevicePlatform() {
 	return Platform.OS;
 }
 
+let deviceIdCache = null;
+let deviceIdPromise = null;
+
 /**
  * Kalıcı cihaz UUID'sini döndürür.
- * İlk çağrıda üretir ve AsyncStorage'a yazar.
+ * İlk çağrıda üretir ve AsyncStorage'a yazar; sonuç modül ömrü boyunca
+ * önbellekte kalır (her kayıtta AsyncStorage okuması yapılmaz).
  * @returns {Promise<string>}
  */
 export async function getDeviceId() {
-	try {
-		let deviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
-		if (!deviceId) {
-			deviceId = generateUUID();
-			await AsyncStorage.setItem(DEVICE_ID_KEY, deviceId);
-		}
-		return deviceId;
-	} catch (error) {
-		console.error("Cihaz ID okunurken hata:", error);
-		// Hata durumunda geçici UUID döndür (uygulama yeniden başlatılırsa değişir)
-		return generateUUID();
+	if (deviceIdCache) return deviceIdCache;
+	if (!deviceIdPromise) {
+		deviceIdPromise = (async () => {
+			try {
+				let deviceId = await AsyncStorage.getItem(DEVICE_ID_KEY);
+				if (!deviceId) {
+					deviceId = generateUUID();
+					await AsyncStorage.setItem(DEVICE_ID_KEY, deviceId);
+				}
+				deviceIdCache = deviceId;
+				return deviceId;
+			} catch (error) {
+				console.error("Cihaz ID okunurken hata:", error);
+				// Hata önbelleğe alınmaz; geçici UUID döner (yeniden başlatınca değişir)
+				deviceIdPromise = null;
+				return generateUUID();
+			}
+		})();
 	}
+	return deviceIdPromise;
 }
 
 /**

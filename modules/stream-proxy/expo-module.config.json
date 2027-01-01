@@ -1,0 +1,7 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "name": "StreamPulseStreamProxy",
+    "modules": ["expo.modules.streamproxy.StreamProxyModule"]
+  }
+}

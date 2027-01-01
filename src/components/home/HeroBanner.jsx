@@ -11,6 +11,9 @@ import {
 } from "@/components/common/Skeleton";
 import { FontFamily, Palette } from "@/constants/theme";
 import { isTabletSize, useNavLayout } from "@/hooks/useNavLayout";
+import { getDeviceTierSync } from "@/utils/deviceTier";
+import { useFocusHurry } from "@/utils/focusHurry";
+import { cardImageUri } from "@/utils/imageQuality";
 import { useTvMetrics } from "@/utils/tvMetrics";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import Image from "@/components/common/SmartImage";
@@ -117,6 +120,23 @@ export default function HeroBanner({
 		backdropUri ||
 		"https://images.unsplash.com/photo-1534447677768-be436bb09401?w=800&auto=format&fit=crop&q=60";
 	const hasBackdrop = skeleton ? true : !!backdropUri;
+
+	/*
+	 * T2.2: zayıf cihaz (tvstick) kısayolu — arka plan afişi `original`
+	 * yerine w780 istenir, gradyan yerine düz karartma çizilir. Telefon ve
+	 * TV davranışı birebir aynı kalır.
+	 */
+	const zayifCihaz = getDeviceTierSync().tier === "tvstick";
+	const hamUri = hasBackdrop ? backdropUri : posterUri;
+	const heroUri = zayifCihaz ? cardImageUri(hamUri, 780) : hamUri;
+
+	/*
+	 * T5.1: kumanda basılıyken (hurried) afiş değişimi ATLANIR — mevcut
+	 * görsel kalır, yeni istek atılmaz. Hurry bitince son istenen uygulanır.
+	 */
+	const hurried = useFocusHurry();
+	const [gosterilenUri, setGosterilenUri] = useState(heroUri);
+	if (!hurried && gosterilenUri !== heroUri) setGosterilenUri(heroUri);
 
 	/* Tablet ve TV'de görsel kart içinde; telefonda kenardan kenara. */
 	const carded = isSideRail || isTabletSize(winW, winH);
@@ -430,28 +450,31 @@ export default function HeroBanner({
 					/>
 				) : (
 					<Image
-						source={{ uri: hasBackdrop ? backdropUri : posterUri }}
+						source={{ uri: gosterilenUri }}
 						style={styles.media}
 						contentFit="cover"
 						contentPosition="center"
-						recyclingKey={hasBackdrop ? backdropUri : posterUri}
+						recyclingKey={gosterilenUri}
 						transition={0}
 						cachePolicy="memory-disk"
 					/>
 				)}
 
-				{!skeleton && (
-					<LinearGradient
-						colors={[
-							"transparent",
-							"rgba(19,19,21,0.55)",
-							"rgba(19,19,21,0.90)",
-							Palette.background,
-						]}
-						locations={[0.15, 0.45, 0.72, 1]}
-						style={styles.scrim}
-					/>
-				)}
+				{!skeleton &&
+					(zayifCihaz ? (
+						<View style={[styles.scrim, styles.scrimFlat]} />
+					) : (
+						<LinearGradient
+							colors={[
+								"transparent",
+								"rgba(19,19,21,0.55)",
+								"rgba(19,19,21,0.90)",
+								Palette.background,
+							]}
+							locations={[0.15, 0.45, 0.72, 1]}
+							style={styles.scrim}
+						/>
+					))}
 
 				{renderContent()}
 			</View>
@@ -568,6 +591,11 @@ const styles = StyleSheet.create({
 		right: 0,
 		bottom: 0,
 		height: "92%",
+	},
+	// tvstick: gradyanı çizmek yerine tek düz yarı saydam katman.
+	scrimFlat: {
+		height: "75%",
+		backgroundColor: "rgba(19,19,21,0.85)",
 	},
 	content: {
 		position: "absolute",

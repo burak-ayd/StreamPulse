@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { Palette } from "@/constants/theme";
+import { noteFocusMove } from "@/utils/focusHurry";
 
 /**
  * Android TV'de DPAD_CENTER (OK) tuşu, dokunmatik dokunmanın tersine
@@ -253,6 +254,9 @@ const TVPressable = forwardRef(function TVPressable(
 			onFocus={(e) => {
 				isFocusedRef.current = true;
 				setIsFocused(true);
+				// Kumanda basılıyken odak hızla akar; tüketiciler (görsel,
+				// listeyi ortalama, arka plan işleri) buna göre kısılır.
+				if (isTV) noteFocusMove();
 				onFocus?.(e);
 			}}
 			onBlur={(e) => {

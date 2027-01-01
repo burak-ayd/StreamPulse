@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    Bos manifest, ama DOSYANIN VAR OLMASI ZORUNLUDUR (AGP kitaplik
+    modulunde manifest arar). Izin bildirilmez: modul yalnizca sistemden
+    salt okunur bilgi okur.
+  -->
+</manifest>

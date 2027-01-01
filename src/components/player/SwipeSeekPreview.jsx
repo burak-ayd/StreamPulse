@@ -20,7 +20,7 @@ function fmt(seconds) {
  * küçük ve renkli gösterilir. `delta` 1 saniyenin altındaysa işaret
  * gösterilmez (CloudStream `forceLetters` / `seek_preview` kuralı).
  */
-export default function SwipeSeekPreview({ info, currentTime, duration }) {
+export default function SwipeSeekPreview({ info, duration }) {
 	if (!info) return null;
 
 	const delta = info.delta;

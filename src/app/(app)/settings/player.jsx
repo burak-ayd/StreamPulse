@@ -3,6 +3,7 @@ import TVPressable from "@/components/common/TVPressable";
 import { usePlayerSettings } from "@/context/PlayerSettingsContext";
 import { useThemeContext } from "@/context/ThemeContext";
 import { FontFamily, Palette } from "@/constants/theme";
+import { getDeviceTierSync } from "@/utils/deviceTier";
 import { useTvMetrics } from "@/utils/tvMetrics";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
@@ -146,6 +147,20 @@ export default function PlayerSettingsScreen() {
 	// TV: oynatıcı ayarları ortalanmış sütuna alınır (bkz. utils/tvMetrics.js).
 	const { contentMaxWidth } = useTvMetrics();
 	const { settings, updateSettings, resetSettings } = usePlayerSettings();
+
+	// "Cihaz sınıfı" satırı — salt okunur bilgi (önbellekli, senkron).
+	const cihaz = getDeviceTierSync();
+	const cihazOzet = [
+		cihaz.tier === "tvstick"
+			? "TV Stick (zayıf donanım)"
+			: cihaz.tier === "tv"
+				? "Android TV"
+				: "Telefon",
+		cihaz.memoryClassMb ? `${cihaz.memoryClassMb} MB bellek` : null,
+		cihaz.cores ? `${cihaz.cores} çekirdek` : null,
+	]
+		.filter(Boolean)
+		.join(" · ");
 
 	useFocusEffect(
 		useCallback(() => {
@@ -1314,6 +1329,25 @@ export default function PlayerSettingsScreen() {
 									updateSettings({ showRemainingTime: val })
 								}
 							/>
+
+							<View
+								style={[
+									styles.divider,
+									{ backgroundColor: "rgba(229, 225, 228, 0.08)" },
+								]}
+							/>
+
+							{/* Faz 4 bayrağı: tüketici (vekil) henüz yok, ayar kalıcı tutulur. */}
+							<ToggleRow
+								colors={colors}
+								icon="cloud-download-outline"
+								title="Hızlı Akış (Yerel Vekil)"
+								subtitle="VOD'da segmanları önden indirir; canlı yayında etkisiz. Hata olursa doğrudan CDN'e döner. Sonraki oynatma oturumunda etkili."
+								value={Boolean(settings.localProxy)}
+								onChange={(val) =>
+									updateSettings({ localProxy: val })
+								}
+							/>
 						</View>
 					</View>
 
@@ -1335,6 +1369,68 @@ export default function PlayerSettingsScreen() {
 									borderColor: "rgba(229, 225, 228, 0.08)",
 								},
 							]}>
+							{/* Cihaz sınıfı — salt okunur bilgi satırı (basılamaz). */}
+							<View style={styles.toggleRow}>
+								<View style={styles.toggleRowLeft}>
+									<Ionicons
+										name="hardware-chip-outline"
+										size={20}
+										color={Palette.primary}
+									/>
+									<View style={styles.toggleTextContainer}>
+										<Text
+											style={[
+												styles.toggleTitle,
+												{ color: Palette.onSurface },
+											]}>
+											Cihaz Sınıfı
+										</Text>
+										<Text
+											style={[
+												styles.toggleSubtitle,
+												{ color: Palette.onSurfaceVariant },
+											]}>
+											{cihazOzet}
+										</Text>
+									</View>
+								</View>
+							</View>
+
+							<View
+								style={[
+									styles.divider,
+									{ backgroundColor: "rgba(229, 225, 228, 0.08)" },
+								]}
+							/>
+
+							{/* Zayıf cihazda (tvstick) performans modu; diğerlerinde
+							    cihaz zaten yetiyor, anahtar gösterilmez. */}
+							{cihaz.tier === "tvstick" ? (
+								<>
+									<ToggleRow
+										colors={colors}
+										icon="speedometer-outline"
+										title="Performans Modu"
+										subtitle="Daha uzun tampon, düşük görsel başlangıç kalitesi"
+										value={Boolean(settings.performanceMode)}
+										onChange={(val) =>
+											updateSettings({
+												performanceMode: val,
+											})
+										}
+									/>
+									<View
+										style={[
+											styles.divider,
+											{
+												backgroundColor:
+													"rgba(229, 225, 228, 0.08)",
+											},
+										]}
+									/>
+								</>
+							) : null}
+
 							<ToggleRow
 								colors={colors}
 								icon="picture-in-picture-outline"

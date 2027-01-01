@@ -35,6 +35,7 @@
 import { applicationId } from "expo-application";
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, StyleSheet } from "react-native";
+import { getDeviceTierSync } from "@/utils/deviceTier";
 import { useTvMetrics } from "@/utils/tvMetrics";
 import { resolveSplashVariantDir } from "./variant";
 
@@ -81,6 +82,13 @@ const EXIT_MS = 420;
 
 /** Bir nefes turunun süresi (ms). */
 const BREATH_MS = 900;
+
+/**
+ * T2.2: tvstick kısayolu — nefes döngüsü hiç başlatılmaz, çıkış 120 ms
+ * (açılış→ana sayfa süresi kısalır). Telefon/TV animasyonu aynı kalır.
+ */
+const HIZLI_CIHAZ = getDeviceTierSync().tier === "tvstick";
+const EXIT_MS_KISA = 120;
 
 /**
  * Varyanta göre splash markası.
@@ -194,7 +202,7 @@ export default function SplashOverlay({ visible, onFinished }) {
 
 	// ── Bekleme: sonsuz "nefes" döngüsü ───────────────────────────────
 	useEffect(() => {
-		if (!mounted) return;
+		if (!mounted || HIZLI_CIHAZ) return;
 
 		const loop = Animated.loop(
 			Animated.sequence([
@@ -221,23 +229,24 @@ export default function SplashOverlay({ visible, onFinished }) {
 	useEffect(() => {
 		if (visible) return;
 
+		const sure = HIZLI_CIHAZ ? EXIT_MS_KISA : EXIT_MS;
 		const animation = Animated.parallel([
 			Animated.timing(fade, {
 				toValue: 0,
-				duration: EXIT_MS,
+				duration: sure,
 				easing: Easing.out(Easing.cubic),
 				useNativeDriver: true,
 			}),
 			Animated.timing(breath, {
 				toValue: 0,
-				duration: EXIT_MS,
+				duration: sure,
 				easing: Easing.out(Easing.cubic),
 				useNativeDriver: true,
 			}),
 			// Marka büyürken yukarı doğru yükselir: "içeri geçiyor" hissi.
 			Animated.timing(lift, {
 				toValue: 1,
-				duration: EXIT_MS,
+				duration: sure,
 				easing: Easing.out(Easing.cubic),
 				useNativeDriver: true,
 			}),

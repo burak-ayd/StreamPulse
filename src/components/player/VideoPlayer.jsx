@@ -1,5 +1,9 @@
 import { FontFamily, Palette } from "@/constants/theme";
-import { reportError } from "@/services/errorReporter";
+import { reportError, reportPlaybackMetrics } from "@/services/errorReporter";
+import { bufferConfigFor } from "@/utils/playerBuffers";
+import { getDeviceTierSync } from "@/utils/deviceTier";
+import { resetPlayerClock, setPlayerClock, usePlayerClock } from "@/utils/playerClock";
+import { qualityTrackFor } from "@/utils/qualityTrack";
 import TVPressable from "@/components/common/TVPressable";
 import { usePlayerSettings } from "@/context/PlayerSettingsContext";
 import { useTVRemote } from "@/hooks/useTVRemote";
@@ -89,6 +93,59 @@ const ILK_KARE_ZAMAN_ASIMI_MS = 13_000;
 const YUKLEME_GERI_SAYIM_MS = 60_000;
 
 /**
+ * Duvar-saati (ms). React Compiler `react-hooks/purity` kuralı bileşen
+ * gövdesinde doğrudan `Date.now()` çağrısını reddeder; sarmalayıcı çağrı
+ * yalnız olay işleyicilerinde yapılır (bkz. `useWatchProgress.nowMs`).
+ */
+function simdi() {
+	return Date.now();
+}
+
+/**
+ * Altyazı katmanı — oynatıcı saatine KENDİSİ abone olur (T1.2): 500 ms'lik
+ * `onProgress` yalnız bu katmanı render eder, `VideoPlayer`'ı değil.
+ */
+function SubtitleOverlay({ cues, offset, bottom, settings }) {
+	const { currentTime } = usePlayerClock();
+	const text = useMemo(() => {
+		if (!cues?.length) return null;
+		const adjustedTime = currentTime + offset;
+		if (adjustedTime < 0) return null;
+		const matched = cues.find(
+			(c) => adjustedTime >= c.start && adjustedTime <= c.end,
+		);
+		return matched ? matched.text : null;
+	}, [cues, currentTime, offset]);
+	if (!text) return null;
+	return (
+		<View
+			style={[styles.subtitleContainer, { bottom }]}
+			pointerEvents="none">
+			<View
+				style={[
+					styles.subtitlePill,
+					{ backgroundColor: subtitleBgColor(settings?.subtitleBgColor) },
+				]}>
+				<Text
+					style={[
+						styles.subtitleText,
+						{
+							fontSize: settings?.subtitleFontSize || 16,
+							color: settings?.subtitleTextColor || "#FFFFFF",
+							textShadowColor:
+								settings?.subtitleTextShadow !== false
+									? "rgba(0, 0, 0, 0.95)"
+									: "transparent",
+						},
+					]}>
+					{text}
+				</Text>
+			</View>
+		</View>
+	);
+}
+
+/**
  * ── `VideoPlayer` ─────────────────────────────────────────────
  *
  * Modern streaming player. Bu dosya YALNIZCA orkestrasyon yapar:
@@ -136,6 +193,8 @@ export default function VideoPlayer({
 	onOpenEmbed = null,
 	// Sonraki bölüme geç: `(nextEpisode) => void` (bkz. `player.jsx`).
 	onNextEpisode = null,
+	// Cihaz sınıfı (`phone`|`tv`|`tvstick`). Verilmezse `getDeviceTierSync()`.
+	tier = null,
 }) {
 	const insets = useSafeAreaInsets();
 	const videoRef = useRef(null);
@@ -172,13 +231,30 @@ export default function VideoPlayer({
 		applySubtitleStyle(nativeSubtitleStyle);
 	}, [nativeSubtitleStyle]);
 
+	// T2.2: cihaz sınıfı native modülden (önbellekli, senkron). `tier` prop'u
+	// verilmişse o kazanır; telemetri ve tampon aynı değeri kullanır.
+	const etkinTier = tier || getDeviceTierSync().tier;
+
+	// T1.1: ExoPlayer tampon eşikleri cihaz sınıfına göre (bir kez).
+	// Performans modu (ayar) açıkken tvstick profili kullanılır.
+	const bufferConfig = useMemo(
+		() =>
+			bufferConfigFor({
+				tier: etkinTier,
+				isTv: Platform.isTV,
+				performanceMode: settings?.performanceMode === true,
+			}),
+		[etkinTier, settings?.performanceMode],
+	);
+
 	// ── Oynatıcı durumu ───────────────────────────────────────
+	// ⚠️ `currentTime`/`playableDuration` burada STATE DEĞİL: 500 ms'lik
+	// `onProgress` tüm VideoPlayer'ı render ediyordu. Artık `playerClock`
+	// store'unda; yalnız çubuk/altyazı katmanları abone (T1.2).
 	const [activeSourceIndex, setActiveSourceIndex] =
 		useState(initialSourceIndex);
 	const [paused, setPaused] = useState(false);
-	const [currentTime, setCurrentTime] = useState(0);
 	const [duration, setDuration] = useState(0);
-	const [playableDuration, setPlayableDuration] = useState(0);
 	const [isLoading, setIsLoading] = useState(true);
 	const [isBuffering, setIsBuffering] = useState(false);
 	// Yükleme geri sayımının kalan saniyesi (null = sayaç çalışmıyor).
@@ -212,6 +288,65 @@ export default function VideoPlayer({
 		useState(null);
 	const [isPipActive, setPipActive] = useState(false);
 	const [naturalSize, setNaturalSize] = useState(null);
+
+	/*
+	 * T0.1 — oturum telemetrisi. Damgalar ref'te toplanır, kayıt yalnız
+	 * oturum kapanışında (bitiş / kalıcı hata / unmount) TEK kez gider.
+	 */
+	const telemetryRef = useRef({
+		loadStartAt: null,
+		loadedAt: null,
+		firstFrameAt: null,
+		firstBufferMs: null,
+		bufferStartedAt: null,
+		rebufferCount: 0,
+		rebufferMs: 0,
+		sourceIndex: null,
+		sent: false,
+	});
+
+	const reportTelemetry = (reason) => {
+		const t = telemetryRef.current;
+		if (t.sent) return;
+		t.sent = true;
+		const now = simdi();
+		let rebufferMs = t.rebufferMs;
+		// Kapanmamış tampon beklemesi de sayılır.
+		if (t.bufferStartedAt != null) {
+			rebufferMs += Math.max(0, now - t.bufferStartedAt);
+			t.bufferStartedAt = null;
+		}
+		const firstFrameAt = t.firstFrameAt ?? t.loadedAt;
+		const ttffMs =
+			t.loadStartAt != null && firstFrameAt != null
+				? Math.max(0, firstFrameAt - t.loadStartAt)
+				: null;
+		const payload = {
+			ttffMs,
+			firstBufferMs: t.firstBufferMs,
+			rebufferCount: t.rebufferCount,
+			rebufferMs,
+			sourceIndex: t.sourceIndex,
+			isTv: Boolean(Platform.isTV),
+			tier: etkinTier,
+			reason,
+			plugin,
+		};
+		// Panel kaydı sunucuya gider; logcat'ten ölçüm için aynı kayıt loglanır.
+		console.log(`[oynatma] metrik ${JSON.stringify(payload)}`);
+		reportPlaybackMetrics(payload);
+	};
+
+	/** Yeni `<Video>` yüklemesi başladı: zaman damgaları tazelenir. */
+	const beginTelemetryLoad = (index) => {
+		const t = telemetryRef.current;
+		t.loadStartAt = simdi();
+		t.loadedAt = null;
+		t.firstFrameAt = null;
+		t.firstBufferMs = null;
+		t.bufferStartedAt = null;
+		t.sourceIndex = index;
+	};
 
 	const lastSavedTimeRef = useRef(0);
 	const currentTimeRef = useRef(0);
@@ -271,6 +406,15 @@ export default function VideoPlayer({
 	// Oynatma başladı: sayaç bir daha çalışmaz (yeni kaynak seçilirse yeniden).
 	const markPlaybackStarted = () => {
 		playbackStartedRef.current = true;
+		const t = telemetryRef.current;
+		if (t.firstFrameAt == null) {
+			t.firstFrameAt = simdi();
+			const ttff =
+				t.loadStartAt != null
+					? Math.max(0, t.firstFrameAt - t.loadStartAt)
+					: null;
+			console.log(`[oynatma] ilk kare ttff=${ttff ?? "-"}ms`);
+		}
 		clearLoadCountdown();
 	};
 	// ⚠️ `originalBrightnessRef` KALDIRILDI. Parlaklık geri yüklemesi
@@ -381,157 +525,44 @@ export default function VideoPlayer({
 
 	// ── Kalite (video varyantı) seçimi ────────────────────────
 	/*
-	 * react-native-video v6'da HLS video kalitesi seçim API'si yok → ExoPlayer
-	 * otomatik (ABR) seçiyor: önce düşük, sonra yüksek. Kullanıcı sabit kalite
-	 * seçebilsin diye: seçilen varyant + ses rendition'ı içeren YEREL master
-	 * yazılır ve o oynatılır (tek varyant → kalite sabit, ses korunur).
+	 * Kalite sabitleme artık `<Video selectedVideoTrack>` prop'uyla yapılır
+	 * (ExoPlayer `TrackSelectionOverride`): kaynak DAİMA tek master URL'dir,
+	 * seçim anında uygulanır — yerel master yazma hilesi ve oynatıcıyı
+	 * yeniden kurma yoktur, konum korunur. Eşleme: `@/utils/qualityTrack`.
 	 */
 	const [videoVariants, setVideoVariants] = useState([]);
 	const [selectedVariantId, setSelectedVariantId] = useState(null);
-	// Kalite kararı KAYNAĞA BAĞLI tutulur. Ayrı bir "uri" state'i tutulsaydı
-	// kaynak değiştiği ilk render'da eski içeriğin yerel master'ı yeni kaynağa
-	// uygulanır ve YANLIŞ içerik oynatılırdı (ses/video başka filmden).
-	const [kaliteKarari, setKaliteKarari] = useState({ url: null, uri: null });
 
 	// Kaynak değişince kalite listesi yenilenir, seçim sıfırlanır.
 	useEffect(() => {
 		let cancelled = false;
 		const url = currentSourceData?.result?.url;
 		(async () => {
-			if (!url || !url.includes(".m3u8")) {
-				if (cancelled) return;
-				setVideoVariants([]);
-				setSelectedVariantId(null);
-				setKaliteKarari({ url: url || null, uri: null });
-				return;
-			}
+			if (cancelled) return;
+			setVideoVariants([]);
+			setSelectedVariantId(null);
+			if (!url || !url.includes(".m3u8")) return;
 			try {
 				const { DownloadManager } = await import("@/services/downloadManager");
-				const { writeLocalMaster } = await import("@/utils/localHlsMaster");
 				const list = await DownloadManager.listHlsVariants(
 					url,
 					currentSourceData?.result?.headers || {},
 				);
 				if (cancelled) return;
-				const kaliteler = Array.isArray(list) ? list : [];
-				setVideoVariants(kaliteler);
-				setSelectedVariantId(null);
-				/*
-				 * ⚠️ CANLIDA SABİTLEME YOK ("Otomatik" = GERÇEK ABR).
-				 *
-				 * Tek varyantlı yerel master, en yüksek bitrate'e kilitler.
-				 * Canlıda bu, zayıf bağlantıda kanalın hiç açılmaması demekti
-				 * (kullanıcı elle kalite seçince açılıyordu). Liste yine
-				 * doldurulur: elle kalite seçimi oynatıcıdan yapılabilir.
-				 */
-				if (isLive) return;
-				/*
-				 * "Otomatik" = EN YÜKSEK kalite (indirme modalıyla aynı mantık).
-				 * ExoPlayer'ın ABR'ı ağ yavaşken düşük kalitede takılı kalıyordu
-				 * ("kalite düşük kalıyor, yükseğe geçmiyor") → tek varyantlı yerel
-				 * master ile kalite baştan sabitlenir.
-				 */
-				const enYuksek = [...kaliteler].sort(
-					(a, b) => (b.bandwidth || 0) - (a.bandwidth || 0),
-				)[0];
-				if (!enYuksek) {
-					setKaliteKarari({ url, uri: null });
-					return;
-				}
-				const sesler = enYuksek.audioTracks || [];
-				const varsayilanSes =
-					sesler.find((t) => t.isDefault) || sesler[0] || null;
-				const uri = await writeLocalMaster(
-					enYuksek,
-					sesler,
-					varsayilanSes,
-					// Benzersiz dosya adı: içerik etiketi + yazım sayacı.
-					// Aynı yol ikinci kez kullanılmaz → önceki içeriğin
-					// kalıntısı yeni içeriğe karışamaz.
-					url,
-				);
-				if (cancelled) return;
-				// Kalite-master rewrite AYNI İÇERİĞİ yeniden montaj eder:
-				// pendingSeekTimeRef EZİLEMEZ — erken rewrite tamamlanırsa
-				// (onLoad sonrası 300ms'lik seek timer'ından önce) max'siz
-				// yazım ilk yüklemede resume hedefini 0'a indirirdi.
-				pendingSeekTimeRef.current = Math.max(
-					currentTimeRef.current || 0,
-					pendingSeekTimeRef.current,
-				);
-				setKaliteKarari({ url, uri });
+				setVideoVariants(Array.isArray(list) ? list : []);
 			} catch (e) {
 				console.warn("Kalite listesi alınamadı:", e?.message);
-				// Karar kesinleşmeli: aksi halde `kaliteBekleniyor` true kalır ve
-				// oynatıcı hiç mount edilmez (ekranda sonsuz "yükleniyor").
-				if (!cancelled) {
-					setVideoVariants([]);
-					setKaliteKarari({ url, uri: null });
-				}
 			}
 		})();
 		return () => {
 			cancelled = true;
 		};
-	}, [currentSourceData, isLive]);
+	}, [currentSourceData]);
 
-	// Seçilen varyant için yerel master yaz → oynatıcı kaynağı değişir.
-	const selectVariant = useCallback(
-		(variantId) => {
-			// Konum koruma: kalite değişiminde video baştan başlamasın.
-			// max() (RC 2026-10-28): sürvari rewrite'lar arasında bekleyen
-			// bir resume hedefi varsa ezmek yerine koru.
-			pendingSeekTimeRef.current = Math.max(
-				currentTimeRef.current || 0,
-				pendingSeekTimeRef.current,
-			);
-			// Canlıda "Otomatik" = ExoPlayer ABR: yerel master bırakılır,
-			// kanalın kendi master'ı oynatılır (kalite bağlantıya uyar).
-			if (isLive && variantId === null) {
-				setSelectedVariantId(null);
-				setKaliteKarari({ url: currentSourceData?.result?.url || null, uri: null });
-				return;
-			}
-			const hedefVaryant =
-				variantId === null
-					? // "Otomatik" = en yüksek kalite
-						[...videoVariants].sort(
-							(a, b) => (b.bandwidth || 0) - (a.bandwidth || 0),
-						)[0]
-					: videoVariants.find((v) => v.id === variantId);
-			if (!hedefVaryant) {
-				// Varyant yok → kaynağın kendi master'ına dön.
-				setSelectedVariantId(null);
-				setKaliteKarari({ url: currentSourceData?.result?.url || null, uri: null });
-				return;
-			}
-			const sesListesi = hedefVaryant.audioTracks || [];
-			const seciliSes =
-				sesListesi.find((t) => t.index === selectedAudioTrackIndex) ||
-				sesListesi.find((t) => t.isDefault) ||
-				sesListesi[0] ||
-				null;
-			(async () => {
-				try {
-					const { writeLocalMaster } = await import("@/utils/localHlsMaster");
-					const uri = await writeLocalMaster(
-						hedefVaryant,
-						sesListesi,
-						seciliSes,
-						// Benzersiz ad: her kalite seçimi yeni dosya yazar.
-						currentSourceData?.result?.url || "",
-					);
-					setSelectedVariantId(variantId);
-					setKaliteKarari({
-						url: currentSourceData?.result?.url || null,
-						uri,
-					});
-				} catch (e) {
-					console.warn("Kalite değiştirilemedi:", e?.message);
-				}
-			})();
-		},
-		[videoVariants, selectedAudioTrackIndex, isLive, currentSourceData],
+	// "Otomatik": canlıda gerçek ABR, VOD'da en yüksek kalite (bkz. qualityTrack).
+	const selectedVideoTrack = useMemo(
+		() => qualityTrackFor(selectedVariantId, videoVariants, { live: isLive }),
+		[selectedVariantId, videoVariants, isLive],
 	);
 	const resolvedUrl = currentSourceData?.result?.url || null;
 
@@ -560,18 +591,6 @@ export default function VideoPlayer({
 	 */
 	const canSeek = !isLive && duration > 0;
 
-	// ⚠️ Kalite kararı beklenirken oynatıcı BAŞLATILMAZ.
-	// Önceki davranış: oynatıcı master ile başlıyor, ~600 ms sonra yerel
-	// kalite-master yazılınca aynı video için İKİNCİ kez kuruluyordu
-	// (Init → Release → Init; manifest iki kez çekiliyordu).
-	// Karar KAYNAĞA bağlı tutulur: kaynak değişince eski karar geçersizdir,
-	// dolayısıyla önceki içeriğin yerel master'ı yeni kaynağa uygulanamaz.
-	const kaynakUrl = String(currentSourceData?.result?.url || "");
-	const kaliteBekleniyor =
-		!isLive && kaynakUrl.includes(".m3u8") && kaliteKarari.url !== kaynakUrl;
-	const variantMasterUri =
-		kaliteKarari.url === kaynakUrl ? kaliteKarari.uri : null;
-
 	// ── Kaynak çözümlemesi ────────────────────────────────────
 	const {
 		videoSource,
@@ -583,9 +602,9 @@ export default function VideoPlayer({
 		sources,
 		activeSourceIndex,
 		currentSourceData,
-		urlOverride: variantMasterUri,
-		qualityPending: kaliteBekleniyor,
 		restartNonce,
+		isLive,
+		localProxyEnabled: Boolean(settings?.localProxy),
 		onFormatOverride: () => {
 			setHasError(false);
 			setIsLoading(true);
@@ -619,7 +638,6 @@ export default function VideoPlayer({
 	const subtitles = useSubtitles({
 		currentSourceData,
 		settings,
-		currentTime,
 		onResetOffset: () => startHideTimerRef.current?.(),
 		audioTrack: activeAudioTrack,
 	});
@@ -630,6 +648,7 @@ export default function VideoPlayer({
 		markComplete,
 		setResumeTarget,
 		noteUserSeek,
+		flushProgress,
 	} = useWatchProgress({
 		contentId,
 		contentType,
@@ -717,7 +736,7 @@ export default function VideoPlayer({
 				until: Date.now() + SEEK_SETTLE_MS,
 			};
 			videoRef.current?.seek(clamped);
-			setCurrentTime(clamped);
+			setPlayerClock({ currentTime: clamped });
 			currentTimeRef.current = clamped;
 			return clamped;
 		},
@@ -745,9 +764,11 @@ export default function VideoPlayer({
 	);
 
 	const togglePlayPause = useCallback(() => {
+		// Duraklatma bekleyen ilerlemeyi hemen diske yazar (T1.3).
+		flushProgress();
 		setPaused((prev) => !prev);
 		startHideTimerRef.current?.();
-	}, []);
+	}, [flushProgress]);
 
 	// Arka plan davranışı JS'te DEĞİL native katmanda (ReactExoplayerView):
 	// onHostPause → playInBackground açıksa oynatmaya devam, kapalıysa
@@ -884,13 +905,17 @@ export default function VideoPlayer({
 	}, [sources]);
 
 	// Bekleyen geçici-hata tekrarını ekrandan çıkarken iptal et: aksi hâlde
-	// timer, oynatıcı yokken `setState` çağırır.
+	// timer, oynatıcı yokken `setState` çağırır. Telemetri ve saat de burada
+	// kapanır (kayıt unmount'ta TEK kez).
 	useEffect(() => {
 		return () => {
 			if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
 			if (firstFrameTimerRef.current)
 				clearTimeout(firstFrameTimerRef.current);
+			reportTelemetry("unmount");
+			resetPlayerClock();
 		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- yalnız unmount
 	}, []);
 
 	// ── Jest bayrakları (ayarlardan) ─────────────────────────
@@ -922,7 +947,6 @@ export default function VideoPlayer({
 		isLive,
 		isLocked,
 		duration,
-		currentTime,
 		seekDuration,
 		flags: gestureFlags,
 		onSeek: seekTo,
@@ -1022,7 +1046,7 @@ export default function VideoPlayer({
 		}
 		if (!isLive && videoRef.current) {
 			videoRef.current.seek(t);
-			setCurrentTime(t);
+			setPlayerClock({ currentTime: t });
 			currentTimeRef.current = t;
 		}
 	}, [initialTime, isLive]);
@@ -1030,6 +1054,9 @@ export default function VideoPlayer({
 	// ── Oynatıcı olayları ───────────────────────────────────
 	const handleLoad = (data) => {
 		clearFirstFrameTimer();
+		if (telemetryRef.current.loadedAt == null) {
+			telemetryRef.current.loadedAt = simdi();
+		}
 		setIsLoading(false);
 		setHasError(false);
 		const dur = data.duration || 0;
@@ -1109,7 +1136,7 @@ export default function VideoPlayer({
 				 */
 				setResumeTarget(target);
 				pendingSeekTimeRef.current = 0;
-				setCurrentTime(target);
+				setPlayerClock({ currentTime: target });
 				currentTimeRef.current = target;
 			}, 300);
 		}
@@ -1149,24 +1176,42 @@ export default function VideoPlayer({
 		if (settle.target !== null) {
 			const reached = Math.abs(curTime - settle.target) < 2.5;
 			if (!reached && Date.now() < settle.until) {
-				setPlayableDuration(data.playableDuration || 0);
+				setPlayerClock({ playableDuration: data.playableDuration || 0 });
 				return;
 			}
 			seekSettleRef.current = { target: null, until: 0 };
 		}
 
-		setCurrentTime(curTime);
+		setPlayerClock({
+			currentTime: curTime,
+			playableDuration: data.playableDuration || 0,
+		});
 		currentTimeRef.current = curTime;
 		// İlk ilerleme = oynatma gerçekten başladı → geri sayım durur.
 		if (curTime > 0 && !playbackStartedRef.current) markPlaybackStarted();
 		// `onLoad` gecikirse (yerel büyük dosya) ses çoktan başlamış olur;
 		// gösterge gerçek oynatma ilerlediğinde kalksın.
 		if (isLoading && curTime > 0) setIsLoading(false);
-		setPlayableDuration(data.playableDuration || 0);
 		trackProgress(curTime, durationRef.current);
 	};
 
-	const handleBuffer = (meta) => setIsBuffering(Boolean(meta.isBuffering));
+	const handleBuffer = (meta) => {
+		setIsBuffering(Boolean(meta.isBuffering));
+		// T0.1: ilk tampon beklemesi `firstBufferMs`, sonrakiler rebuffer.
+		const t = telemetryRef.current;
+		if (meta.isBuffering) {
+			if (t.bufferStartedAt == null) t.bufferStartedAt = simdi();
+		} else if (t.bufferStartedAt != null) {
+			const gecen = Math.max(0, simdi() - t.bufferStartedAt);
+			t.bufferStartedAt = null;
+			if (t.firstBufferMs == null) {
+				t.firstBufferMs = gecen;
+			} else {
+				t.rebufferCount += 1;
+				t.rebufferMs += gecen;
+			}
+		}
+	};
 
 	/*
 	 * ── Kaynak değiştirme (TEK YOL) ────────────────────────────
@@ -1238,23 +1283,14 @@ export default function VideoPlayer({
 			: 0;
 		resetOverride();
 		/*
-		 * Kalite sabitlemesi KAYNAĞA özeldir: eski kaynağın yerel master'ı
-		 * bırakılmazsa yeni kaynakta YANLIŞ yayın açılır.
-		 *
-		 * ⚠️ KÖK NEDEN (kullanıcı: "kaynak geç yüklenince Kaynak
-		 * yükleniyor...'da takılıyor, çıkıp girince oynuyor"):
-		 * AYNI kaynağın yeniden denemesinde de karar sıfırlanıyordu.
-		 * `kaliteBekleniyor` true olunca `videoSource` null oluyor,
-		 * `<Video>` sökülüyor — ve kaliteyi çözen effect `[currentSourceData,
-		 * isLive]`e bağlı olduğu için (ikisi de değişmedi) BİR DAHA
-		 * ÇALIŞMIYOR: oynatıcı sonsuza kadar kurulmuyordu. Karar yalnızca
-		 * kaynak GERÇEKTEN değişince geçersizleşmeli; sıra değişince
-		 * `currentSourceData` değişir, effect kendisi yeniden çalışır.
+		 * Kalite seçimi KAYNAĞA özeldir: eski kaynağın varyant kimliği yeni
+		 * kaynağın listesinde karşılıksız kalır. (Listeyi yenileyen effect
+		 * `currentSourceData` değişince zaten çalışır; burada erken sıfırlama
+		 * ilk render'da eski seçimin uygulanmasını engeller.)
 		 */
 		if (index !== activeSourceIndex) {
 			setVideoVariants([]);
 			setSelectedVariantId(null);
-			setKaliteKarari({ url: null, uri: null });
 		}
 		setIsLoading(true);
 		setHasError(false);
@@ -1284,7 +1320,9 @@ export default function VideoPlayer({
 		 *
 		 * Canlıda "bitti" anı yoktur (`onEnd` = yayın koptu).
 		 */
+		reportTelemetry("end");
 		if (!isLive) markComplete(true);
+		flushProgress();
 		// Sonraki bölüm varsa otomatik geç (ayar: `autoPlayNext`, varsayılan açık).
 		if (settings?.autoPlayNext !== false) goNextEpisode();
 	};
@@ -1339,6 +1377,7 @@ export default function VideoPlayer({
 			);
 			setIsLoading(false);
 			setIsBuffering(false);
+			reportTelemetry("loading-timeout");
 			hataDetayRef.current = {
 				kod: "loading-timeout",
 				tur: "timeout",
@@ -1351,6 +1390,7 @@ export default function VideoPlayer({
 			);
 		}, 1000);
 		return () => clearInterval(loadCountdownRef.current);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- reportTelemetry yalnız ref okur
 	}, [videoKey, currentSourceData, isLive]);
 
 	/*
@@ -1390,6 +1430,7 @@ export default function VideoPlayer({
 		}
 		setIsLoading(false);
 		setIsBuffering(false);
+		reportTelemetry("first-frame-timeout");
 		hataDetayRef.current = {
 			kod: "first-frame-timeout",
 			tur: "timeout",
@@ -1486,6 +1527,7 @@ export default function VideoPlayer({
 				kaynak: kaynakEtiketi,
 				kaynak_url: kaynak?.result?.url || null,
 			};
+			reportTelemetry("error");
 			setHasError(true);
 			setErrorMessage(sonHataMesaji(kaynakEtiketi, error));
 			return;
@@ -1536,6 +1578,7 @@ export default function VideoPlayer({
 			kaynak: kaynakEtiketi,
 			kaynak_url: kaynak?.result?.url || null,
 		};
+		reportTelemetry("error");
 		setHasError(true);
 		setErrorMessage(sonHataMesaji(kaynakEtiketi, error));
 	};
@@ -1840,11 +1883,6 @@ export default function VideoPlayer({
 		[seekTo, duration],
 	);
 
-	const bufferRatio =
-		duration > 0
-			? Math.min(1, Math.max(0, playableDuration / duration))
-			: 0;
-
 	const subtitleBottom = showControls ? 100 : 36;
 
 	return (
@@ -1881,6 +1919,7 @@ export default function VideoPlayer({
 						key={videoKey}
 						ref={videoRef}
 						source={videoSource}
+						bufferConfig={bufferConfig}
 						style={StyleSheet.absoluteFill}
 						resizeMode={resizeMode}
 						paused={paused}
@@ -1892,6 +1931,7 @@ export default function VideoPlayer({
 							 * Her yeni kaynak burada görünür: "yedek akışa
 							 * gerçekten geçildi mi" sorusunun tek kanıtı.
 							 */
+							beginTelemetryLoad(activeSourceIndex);
 							console.log(
 								`[oynatma] kaynak yükleniyor ${activeSourceIndex + 1}/${sources.length} url=${sources[activeSourceIndex]?.result?.url || "-"}`,
 							);
@@ -1915,6 +1955,7 @@ export default function VideoPlayer({
 						}}
 						selectedTextTrack={videoTextTrackProp}
 						selectedAudioTrack={videoAudioTrackProp}
+						selectedVideoTrack={selectedVideoTrack}
 						progressUpdateInterval={500}
 						ignoreSilentSwitch="ignore"
 						poster={poster}
@@ -2143,9 +2184,7 @@ export default function VideoPlayer({
 					{!isLocked && (
 						<View pointerEvents="box-none">
 							<PlayerControls
-								currentTime={currentTime}
 								duration={duration}
-								bufferRatio={bufferRatio}
 								isLive={isLive}
 								showRemainingTime={Boolean(
 									settings?.showRemainingTime,
@@ -2316,7 +2355,7 @@ export default function VideoPlayer({
 																		? "Aktif"
 																		: undefined,
 																onPress: () =>
-																	selectVariant?.(
+																	setSelectedVariantId(
 																		null,
 																	),
 															},
@@ -2336,7 +2375,7 @@ export default function VideoPlayer({
 																			? "Aktif"
 																			: undefined,
 																	onPress: () =>
-																		selectVariant?.(
+																		setSelectedVariantId(
 																			v.id,
 																		),
 																}),
@@ -2422,49 +2461,18 @@ export default function VideoPlayer({
 				</View>
 			)}
 
-			{/* 4. KATMAN: Altyazı */}
-			{subtitles.currentSubtitleText ? (
-				<View
-					style={[
-						styles.subtitleContainer,
-						{ bottom: subtitleBottom },
-					]}
-					pointerEvents="none">
-					<View
-						style={[
-							styles.subtitlePill,
-							{
-								backgroundColor: subtitleBgColor(
-									settings?.subtitleBgColor,
-								),
-							},
-						]}>
-						<Text
-							style={[
-								styles.subtitleText,
-								{
-									fontSize: settings?.subtitleFontSize || 16,
-									color:
-										settings?.subtitleTextColor ||
-										"#FFFFFF",
-									textShadowColor:
-										settings?.subtitleTextShadow !== false
-											? "rgba(0, 0, 0, 0.95)"
-											: "transparent",
-								},
-							]}>
-							{subtitles.currentSubtitleText}
-						</Text>
-					</View>
-				</View>
+			{/* 4. KATMAN: Altyazı — cue yoksa saate abone bile olmaz */}
+			{subtitles.activeCues.length > 0 ? (
+				<SubtitleOverlay
+					cues={subtitles.activeCues}
+					offset={subtitles.subtitleOffset}
+					bottom={subtitleBottom}
+					settings={settings}
+				/>
 			) : null}
 
 			{/* 5. KATMAN: Jest geri bildirimleri */}
-			<SwipeSeekPreview
-				info={scrubInfo}
-				currentTime={currentTime}
-				duration={duration}
-			/>
+			<SwipeSeekPreview info={scrubInfo} duration={duration} />
 			<DoubleTapFeedback info={doubleTapInfo} />
 			<SpeedUpIndicator active={speedUpActive} rate={effectiveRate} />
 			<BrightnessVolumeHud hud={hud} />

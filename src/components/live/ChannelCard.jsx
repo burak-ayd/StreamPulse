@@ -41,7 +41,7 @@ export const CHANNEL_TILE_RADIUS = 14;
 export const CHANNEL_TILE_ASPECT = 4 / 3;
 export const CHANNEL_NAME_HEIGHT = 15;
 
-function ChannelCard({ channel, onPress, width, onFocus, onBlur, isFocused, index }) {
+function ChannelCard({ channel, onPress, width, onFocus, onBlur, index }) {
 	/*
 	 * Ölçüm tamamlanmadan (genişlik 0) kart render EDİLMEZ. `width: 0`
 	 * bir stil olarak sessizce uygulanırsa kart görünmez ama yer kaplar;
@@ -53,8 +53,6 @@ function ChannelCard({ channel, onPress, width, onFocus, onBlur, isFocused, inde
 	const logo = channel?.logo || null;
 	const isPayTv = Boolean(channel?.is_paytv);
 
-	const odakli = isFocused ?? false;
-
 	return (
 		<TVPressable
 			style={{ width }}
@@ -65,8 +63,9 @@ function ChannelCard({ channel, onPress, width, onFocus, onBlur, isFocused, inde
 			accessibilityLabel={
 				isPayTv ? `${name}, abonelik gerektiren kanal` : name
 			}>
+			{/* Odak stili `TVPressable`'ın kendi `focused` bayrağından gelir. */}
 			{({ focused }) => (
-				<View style={[styles.tile, (focused || odakli) && styles.tileFocused]}>
+				<View style={[styles.tile, focused && styles.tileFocused]}>
 					{logo ? (
 						<Image
 							source={{ uri: logo }}
@@ -114,7 +113,7 @@ function ChannelCard({ channel, onPress, width, onFocus, onBlur, isFocused, inde
 							style={[
 								styles.name,
 								{
-									color: (focused || odakli)
+									color: focused
 										? Palette.primary
 										: Palette.onSurface,
 								},

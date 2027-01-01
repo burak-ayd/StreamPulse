@@ -25,6 +25,9 @@ import React, { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { startNetworkQualityWatch } from "@/utils/imageQuality";
+import { warmDeviceTier } from "@/utils/deviceTier";
+import { startProxy } from "@/utils/streamProxy";
+import { getPlayerSettings } from "@/utils/storage";
 import { pushTepkisiBagla } from "@/services/pushApi";
 import { setAction } from "@/services/errorReporter";
 import AppErrorBoundary from "@/components/common/AppErrorBoundary";
@@ -137,6 +140,22 @@ export default function RootLayout() {
 	 * bu platformlarda Expo push token üretilmez.
 	 */
 	useEffect(() => pushTepkisiBagla(), []);
+
+	// Cihaz sınıfını açılışta ısıt (logcat: `[cihaz] tier=...`). Hata sessiz.
+	useEffect(() => {
+		warmDeviceTier().catch(() => {});
+	}, []);
+
+	/*
+	 * Yerel vekil portunu açılışta ısıt (`[vekil] port=…`): `startProxy` async
+	 * olduğu için ilk oynatma doğrudan CDN'e gider, sonrakiler vekilden.
+	 * Ayar kapalıysa / Android değilse / hata → sessiz no-op.
+	 */
+	useEffect(() => {
+		getPlayerSettings()
+			.then((s) => (s?.localProxy ? startProxy() : null))
+			.catch(() => {});
+	}, []);
 
 	useEffect(() => {
 		async function lockTVOrientation() {

@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    Bos manifest, ama DOSYANIN VAR OLMASI ZORUNLUDUR (AGP kitaplik
+    modulunde manifest arar). Ek izin bildirilmez: vekil yalnizca
+    127.0.0.1 uzerinde dinler, INTERNET izni uygulamada zaten var.
+  -->
+</manifest>

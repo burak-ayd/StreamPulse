@@ -129,7 +129,6 @@ const EMPTY_CUES = [];
 export default function useSubtitles({
 	currentSourceData,
 	settings,
-	currentTime,
 	onResetOffset,
 	// Aktif ses parçası (`{ language, title }`) — Türkçe sesde Forced mantığı için.
 	audioTrack = null,
@@ -286,16 +285,8 @@ export default function useSubtitles({
 	 */
 	const activeCues = selectedSubtitle?.uri ? parsedCues : EMPTY_CUES;
 
-	// Anlık altyazı metni (zaman kaydırma uygulanmış).
-	const currentSubtitleText = useMemo(() => {
-		if (activeCues.length === 0) return null;
-		const adjustedTime = currentTime + subtitleOffset;
-		if (adjustedTime < 0) return null;
-		const matched = activeCues.find(
-			(c) => adjustedTime >= c.start && adjustedTime <= c.end,
-		);
-		return matched ? matched.text : null;
-	}, [activeCues, currentTime, subtitleOffset]);
+	// Anlık metin türetimi `SubtitleOverlay`e taşındı: saat aboneliği
+	// VideoPlayer'da değil, yalnız altyazı katmanında olmalı (T1.2).
 
 	const selectSubtitle = (sub) => {
 		setUserSubtitleChoice(sub);
@@ -330,7 +321,7 @@ export default function useSubtitles({
 	return {
 		allSubtitles,
 		selectedSubtitle,
-		currentSubtitleText,
+		activeCues,
 		subtitleOffset,
 		selectSubtitle,
 		resetUserChoice,

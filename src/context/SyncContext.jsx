@@ -36,8 +36,20 @@ import {
 } from "@/services/sync";
 import { runMigrationIfNeeded } from "@/utils/migrate";
 import { subscribeStorage } from "@/utils/storageListener";
+import { waitWhileHurried } from "@/utils/focusHurry";
 
 const PERIODIC_SYNC_INTERVAL_MS = 30 * 60 * 1000; // 30 dakika
+
+/**
+ * Odak hızlı akarken (kumanda basılı, bkz. `focusHurry`) ağ turunu
+ * başlatmayı erteler; hurried değilse hemen çalışır. Gecikme en fazla bir
+ * hurry penceresidir (≤250 ms) — periyodik/otomatik tetikler içindir,
+ * kullanıcının açıkça bastığı `syncNow` bu kapıdan geçmez.
+ */
+async function runWhenFocusCalm(task) {
+	await waitWhileHurried();
+	return task();
+}
 
 const SyncContext = createContext({
 	status: "idle", // 'idle' | 'syncing' | 'error'
@@ -144,6 +156,9 @@ export function SyncProvider({ children }) {
 		let cancelled = false;
 
 		(async () => {
+			// Odak hızlı akarken iki isteği birden başlatma.
+			await waitWhileHurried();
+			if (cancelled) return;
 			const [syncResult, devicesResult] = await Promise.allSettled([
 				executeSyncNow(),
 				getConnectedDevices(),
@@ -175,7 +190,7 @@ export function SyncProvider({ children }) {
 				nextAppState === "active"
 			) {
 				if (isLoggedIn) {
-					executeSyncNow().catch((err) => console.log("Foreground sync ertelendi:", err.message));
+					runWhenFocusCalm(executeSyncNow).catch((err) => console.log("Foreground sync ertelendi:", err.message));
 				}
 			}
 			appState.current = nextAppState;
@@ -192,7 +207,7 @@ export function SyncProvider({ children }) {
 
 		const interval = setInterval(() => {
 			if (AppState.currentState === "active") {
-				executeSyncNow().catch((err) => console.log("Periyodik sync ertelendi:", err.message));
+				runWhenFocusCalm(executeSyncNow).catch((err) => console.log("Periyodik sync ertelendi:", err.message));
 			}
 		}, PERIODIC_SYNC_INTERVAL_MS);
 
@@ -240,8 +255,10 @@ export function SyncProvider({ children }) {
 
 		const handleChange = (immediate) => (_key, _data, meta) => {
 			if (meta?.source === "sync") return; // uzak veri uygulandı, geri itme
-			if (immediate) pushImmediately();
-			else schedulePush();
+			if (immediate) {
+				// Ağ çağrısı: odak hızlı akarken başlatma, hurry bitince gönder.
+				waitWhileHurried().then(() => pushImmediately());
+			} else schedulePush();
 		};
 
 		const unsubImmediate = subscribeStorage(IMMEDIATE_KEYS, handleChange(true));

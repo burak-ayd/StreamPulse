@@ -1,4 +1,6 @@
 import NetInfo from "@react-native-community/netinfo";
+import { getDeviceTierSync } from "./deviceTier";
+import { initialQualityFor } from "./playerSettingsDefaults";
 
 /**
  * ── Uyarlanabilir görsel kalitesi ──────────────────────────────
@@ -51,7 +53,13 @@ const TMDB_SIZES = [
 	"original",
 ];
 
-let quality = "high";
+/*
+ * Başlangıç kalitesi cihaz sınıfına bağlı: tvstick "low" ile başlar
+ * (zayıf cihazda ilk ekran posterleri tam boy istenmesin). Telefon/TV "high".
+ * Kural saf modülde (`playerSettingsDefaults.initialQualityFor`) — test edilir.
+ */
+let quality = initialQualityFor(getDeviceTierSync().tier);
+let performanceMode = false;
 let ewmaMs = 0;
 let fastSampleCount = 0;
 let hasSample = false;
@@ -115,6 +123,18 @@ export function reportImageLoad(durationMs, ok) {
 /** Anlık kalite durumu: `"high"` | `"low"`. */
 export function getImageQuality() {
 	return quality;
+}
+
+/**
+ * Performans modu (ayarlardan): açıkken başlangıç kalitesi "low" olur.
+ * `PlayerSettingsContext` ayar yüklenince/değişince çağırır; aynı değer
+ * tekrar gelirse dokunmaz (ağdan gelen "low" kararı sıfırlanmasın).
+ */
+export function setPerformanceMode(enabled) {
+	const next = Boolean(enabled);
+	if (next === performanceMode) return;
+	performanceMode = next;
+	setQuality(initialQualityFor(getDeviceTierSync().tier, performanceMode));
 }
 
 /** Kalite değiştiğinde abone ol. @returns {() => void} */

@@ -259,6 +259,41 @@ export function reportError(input = {}) {
 	}
 }
 
+/**
+ * Oynatma telemetrisi (T0.1): oturum kapanışında TEK kayıt.
+ *
+ * Aynı kuyruk + `/api/errors` kanalı kullanılır; `action` sabit
+ * `playback_metrics`. `level` sunucu şemasındaki ("warning"|"error"|"fatal")
+ * değerlerden biri olmalı. Dedupe uygulanmaz: her oturumun kaydı ayrıdır.
+ */
+export function reportPlaybackMetrics(payload = {}) {
+	_icCalisma += 1;
+	try {
+		const extra = {
+			ttffMs: payload.ttffMs ?? null,
+			firstBufferMs: payload.firstBufferMs ?? null,
+			rebufferCount: payload.rebufferCount ?? 0,
+			rebufferMs: payload.rebufferMs ?? 0,
+			sourceIndex: payload.sourceIndex ?? null,
+			isTv: Boolean(payload.isTv),
+			tier: payload.tier ?? null,
+			reason: payload.reason ?? null,
+		};
+		const body = buildPayload({
+			level: "warning",
+			message: `oynatma_metrics ttff=${extra.ttffMs ?? "-"}ms rebuffer=${extra.rebufferCount}/${extra.rebufferMs}ms`,
+			action: "playback_metrics",
+			plugin: payload.plugin,
+			extra,
+		});
+		mutateQueue((liste) => [...liste, body]).then(scheduleFlush);
+	} catch {
+		/* raporlama akışı bozamaz */
+	} finally {
+		_icCalisma -= 1;
+	}
+}
+
 function scheduleFlush() {
 	if (_flushTimer) return;
 	_flushTimer = setTimeout(() => {

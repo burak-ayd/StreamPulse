@@ -10,6 +10,59 @@
 // Yeni bir konsept üretmek için: node scripts/generate-icons/generate.mjs
 // Değişiklik sonrası: bunx expo prebuild --clean && rebuild.
 
+import { withAndroidManifest, withDangerousMod } from "@expo/config-plugins";
+import fs from "node:fs";
+import path from "node:path";
+
+/*
+ * ── Yerel vekil için cleartext izni (yalnız 127.0.0.1/localhost) ──
+ *
+ * `modules/stream-proxy` 127.0.0.1'e http ile bağlanır; targetSdk ≥ 28'de
+ * cleartext varsayılan engelli. Tüm cleartext'i açmak yerine network security
+ * config yazılır: base-config kapalı, yalnız loopback açık. `android/`
+ * gitignored olduğu için dosya prebuild'de plugin tarafından üretilir.
+ */
+const NETWORK_SECURITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+	<base-config cleartextTrafficPermitted="false"/>
+	<domain-config cleartextTrafficPermitted="true">
+		<domain includeSubdomains="false">127.0.0.1</domain>
+		<domain includeSubdomains="false">localhost</domain>
+	</domain-config>
+</network-security-config>
+`;
+
+const withLocalhostCleartext = (config) => {
+	config = withAndroidManifest(config, (c) => {
+		const application = c.modResults.manifest.application?.[0];
+		if (application) {
+			application.$["android:networkSecurityConfig"] =
+				"@xml/network_security_config";
+		}
+		return c;
+	});
+	config = withDangerousMod(config, [
+		"android",
+		(c) => {
+			const dir = path.join(
+				c.modRequest.platformProjectRoot,
+				"app",
+				"src",
+				"main",
+				"res",
+				"xml",
+			);
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(
+				path.join(dir, "network_security_config.xml"),
+				NETWORK_SECURITY_CONFIG_XML,
+			);
+			return c;
+		},
+	]);
+	return config;
+};
+
 const VARIANT_DIR = {
 	development: "dev",
 	dev: "dev",
@@ -249,7 +302,7 @@ export default ({ config }) => {
 			favicon: p.favicon,
 		},
 
-		plugins: patchPlugins(config.plugins, p),
+		plugins: [...patchPlugins(config.plugins, p), withLocalhostCleartext],
 
 		extra: {
 			...config.extra,

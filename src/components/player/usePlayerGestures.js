@@ -6,6 +6,7 @@ import {
 	setVolumeKeyIntercept,
 	subscribeSystemVolume,
 } from "@/utils/deviceControls";
+import { getPlayerClock } from "@/utils/playerClock";
 import {
 	DOUBLE_TAP_PAUSE_ZONE,
 	DOUBLE_TAP_WINDOW_MS,
@@ -43,7 +44,6 @@ import {
  * @param {boolean}  options.isLive
  * @param {boolean}  options.isLocked       - Kilitliyken tüm jestler kapanır
  * @param {number}   options.duration       - Toplam süre (sn)
- * @param {number}   options.currentTime    - Anlık konum (sn)
  * @param {number}   options.seekDuration   - Çift dokunma adımı (sn)
  * @param {object}   options.flags          - Ayarlardan gelen jest bayrakları
  * @param {Function} options.onSeek              (absSeconds) => void
@@ -62,7 +62,6 @@ export default function usePlayerGestures({
 	isLive,
 	isLocked,
 	duration,
-	currentTime,
 	seekDuration,
 	flags = {},
 	onSeek,
@@ -147,7 +146,6 @@ export default function usePlayerGestures({
 			isLive,
 			isLocked,
 			duration,
-			currentTime,
 			seekDuration,
 			flags,
 			onSeek,
@@ -691,7 +689,7 @@ export default function usePlayerGestures({
 						startX: locationX,
 						startY: locationY,
 					};
-					startTimeRef.current = stateRef.current.currentTime;
+					startTimeRef.current = getPlayerClock().currentTime;
 
 					/*
 					 * ⚠️ İKİ PARMAK = PINCH ZOOM (F2).
@@ -812,7 +810,7 @@ export default function usePlayerGestures({
 							gestureArmedRef.current = true;
 							didPanRef.current = true;
 							cancelLongPress();
-							startTimeRef.current = s.currentTime;
+							startTimeRef.current = getPlayerClock().currentTime;
 							// Seek önizleme HUD'u: kontroller gizlenir
 							applySwipeSeek(locationX);
 							return;

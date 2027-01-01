@@ -33,6 +33,7 @@
 
 import { useCallback, useRef } from "react";
 import { Platform, useWindowDimensions } from "react-native";
+import { isHurried } from "@/utils/focusHurry";
 
 /** Çapa oranları: satır/kart ekranın bu noktasında sabitlenir. */
 const ANCHOR_RATIO = { vertical: 0.3, horizontal: 0.22 };
@@ -65,6 +66,8 @@ export function useFocusCentering(options = {}) {
 	const listRef = useRef(null);
 	/** Aynı hedefe tekrar scroll komutu gönderme. */
 	const lastTargetRef = useRef(null);
+	/** Hurried (kumanda basılı) sırasında stride 2 sayacı. */
+	const strideRef = useRef(0);
 
 	const { width, height } = useWindowDimensions();
 	const viewport = horizontal ? width : height;
@@ -83,6 +86,18 @@ export function useFocusCentering(options = {}) {
 			if (!enabled || index == null) return;
 			const node = listRef.current;
 			if (!node) return;
+
+			/*
+			 * Odak hızlı akarken (bkz. `focusHurry`) her iki hareketten
+			 * birini işle: atlanan hedefler zaten bir sonraki tuş
+			 * tekrarında ekrandan geçiyor, scroll komutu yığılmaz.
+			 */
+			if (isHurried()) {
+				strideRef.current += 1;
+				if (strideRef.current % 2 === 1) return;
+			} else {
+				strideRef.current = 0;
+			}
 
 			const cols =
 				Number.isFinite(columns) && columns > 0 ? columns : 1;

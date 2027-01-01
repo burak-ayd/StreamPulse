@@ -1,0 +1,17 @@
+{
+  "name": "device-tier",
+  "version": "1.0.0",
+  "description": "Expo module that classifies the Android device (phone / tv / tvstick) and reports hardware hints for low-end video tuning",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "build": "expo-module build"
+  },
+  "keywords": ["expo", "expo-module", "android", "device", "tv", "memory"],
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  }
+}

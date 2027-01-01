@@ -6,6 +6,8 @@ import { filterPayload, capList, SIZE_CAPS } from "./fieldWhitelist";
 import { canonicalType } from "./mediaType";
 import { resolvePluginName } from "./pluginName";
 import { resolveSearchDoc } from "./merge/documents";
+import { getDeviceTierSync } from "./deviceTier";
+import { resolvePlayerSettings } from "./playerSettingsDefaults";
 
 export const STORAGE_KEYS = {
 	USER_PROFILE: "user_profile",
@@ -217,6 +219,13 @@ export const DEFAULT_PLAYER_SETTINGS = {
 	pictureInPicture: true,
 	// Arka planda çalmaya devam et
 	playInBackground: true,
+
+	// ── Cihaz / akış ───────────────────────────────────────────
+	// Yerel vekil (Faz 4): tvstick'te varsayılan KAPALI ve performans modu
+	// tvstick'te varsayılan AÇIK — gerçek varsayılan cihaz tier'ına göre
+	// `resolvePlayerSettings` içinde türetilir.
+	localProxy: true,
+	performanceMode: false,
 
 	// Altyazı görünüm ayarları
 	subtitleFontSize: 16, // 14, 16, 20, 24
@@ -1043,10 +1052,15 @@ export async function clearSearchHistory() {
  * Video oynatıcı ve altyazı ayarlarını getirir
  */
 export async function getPlayerSettings() {
+	const tier = getDeviceTierSync().tier;
 	try {
 		const data = await AsyncStorage.getItem(STORAGE_KEYS.PLAYER_SETTINGS);
 		if (data) {
-			return { ...DEFAULT_PLAYER_SETTINGS, ...JSON.parse(data) };
+			return resolvePlayerSettings(
+				DEFAULT_PLAYER_SETTINGS,
+				JSON.parse(data),
+				tier,
+			);
 		}
 
 		// İlk okumada varsayılanları DİSKE YAZ.
@@ -1055,14 +1069,21 @@ export async function getPlayerSettings() {
 		// gider ve hesapta hiçbir oynatıcı ayarı olmaz. Kullanıcı hiçbir ayara
 		// dokunmamış olsa bile hesapta bir taban değer bulunmalıdır; aksi halde
 		// yeni bir cihazda ayarlar "hiç tanımsız" olarak görünür.
+		// Cihaza özel varsayılanlar (tvstick: vekil kapalı, performans modu açık)
+		// da bu ilk yazımla diske geçer.
+		const defaults = resolvePlayerSettings(
+			DEFAULT_PLAYER_SETTINGS,
+			null,
+			tier,
+		);
 		await AsyncStorage.setItem(
 			STORAGE_KEYS.PLAYER_SETTINGS,
-			JSON.stringify(DEFAULT_PLAYER_SETTINGS),
+			JSON.stringify(defaults),
 		);
-		return DEFAULT_PLAYER_SETTINGS;
+		return defaults;
 	} catch (error) {
 		console.error("Player ayarları okunurken hata:", error);
-		return DEFAULT_PLAYER_SETTINGS;
+		return resolvePlayerSettings(DEFAULT_PLAYER_SETTINGS, null, tier);
 	}
 }
 
@@ -1094,17 +1115,23 @@ export async function savePlayerSettings(updates) {
  * Video oynatıcı ayarlarını varsayılana sıfırlar
  */
 export async function resetPlayerSettings() {
+	const tier = getDeviceTierSync().tier;
 	return mutate(STORAGE_KEYS.PLAYER_SETTINGS, async () => {
 		try {
+			const defaults = resolvePlayerSettings(
+				DEFAULT_PLAYER_SETTINGS,
+				null,
+				tier,
+			);
 			await AsyncStorage.setItem(
 				STORAGE_KEYS.PLAYER_SETTINGS,
-				JSON.stringify(DEFAULT_PLAYER_SETTINGS),
+				JSON.stringify(defaults),
 			);
-			notifyStorageChange(STORAGE_KEYS.PLAYER_SETTINGS, DEFAULT_PLAYER_SETTINGS);
-			return DEFAULT_PLAYER_SETTINGS;
+			notifyStorageChange(STORAGE_KEYS.PLAYER_SETTINGS, defaults);
+			return defaults;
 		} catch (error) {
 			console.error("Player ayarları sıfırlanırken hata:", error);
-			return DEFAULT_PLAYER_SETTINGS;
+			return resolvePlayerSettings(DEFAULT_PLAYER_SETTINGS, null, tier);
 		}
 	});
 }
@@ -1505,7 +1532,7 @@ export async function getContinueWatching() {
  * yerden (`useWatchProgress.genuinelyWatched`) gelir ve `completed` bayrağı
  * ile bildirilir. İki katmanın kendi eşiği olması, tutarsızlığın kaynağıydı.
  */
-export async function saveContinueWatching(item) {
+export async function saveContinueWatching(item, { silent = false } = {}) {
 	return mutate(STORAGE_KEYS.CONTINUE_WATCHING, async () => {
 		try {
 			if (!item || !item.id) return [];
@@ -1546,7 +1573,11 @@ export async function saveContinueWatching(item) {
 				STORAGE_KEYS.CONTINUE_WATCHING,
 				JSON.stringify(newList),
 			);
-			notifyStorageChange(STORAGE_KEYS.CONTINUE_WATCHING, newList.filter((i) => !i._deleted));
+			// `silent`: oynatıcı mikro-batch'i (T1.3) bildirimi flush başına
+			// tek kez kendisi yayar; burada tekrar yayınlanmaz.
+			if (!silent) {
+				notifyStorageChange(STORAGE_KEYS.CONTINUE_WATCHING, newList.filter((i) => !i._deleted));
+			}
 
 			// İzlenmeye başlandığı için Planlanan (Watchlist) listesinden otomatik kaldır
 			await removeFromWatchlist(item);

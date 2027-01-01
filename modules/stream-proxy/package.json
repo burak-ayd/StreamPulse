@@ -1,0 +1,17 @@
+{
+  "name": "stream-proxy",
+  "version": "1.0.0",
+  "description": "Expo module that runs a loopback HLS proxy on 127.0.0.1 with playlist rewriting and segment read-ahead",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "build": "expo-module build"
+  },
+  "keywords": ["expo", "expo-module", "android", "hls", "proxy"],
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  }
+}
