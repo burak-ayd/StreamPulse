@@ -430,3 +430,18 @@ export function formatTime(seconds) {
 	}
 	return `${mins < 10 ? "0" : ""}${mins}:${secs < 10 ? "0" : ""}${secs}`;
 }
+
+/**
+ * Kalan süreyi "23 dk kaldı" / "1 sa 14 dk kaldı" biçiminde yazar.
+ * @param {number} minutes
+ * @returns {string} Kalan süre yoksa boş string
+ */
+export function formatRemainingTime(minutes) {
+	const total = Math.max(0, Math.round(minutes || 0));
+	if (total <= 0) return "";
+	const hours = Math.floor(total / 60);
+	const mins = total % 60;
+	if (hours === 0) return `${mins} dk kaldı`;
+	if (mins === 0) return `${hours} sa kaldı`;
+	return `${hours} sa ${mins} dk kaldı`;
+}

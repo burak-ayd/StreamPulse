@@ -53,16 +53,19 @@ export function libraryMenuItems({
 			valueColor: status ? Palette.secondary : Palette.outline,
 		},
 		{ key: "status-label", type: "label", title: "LİSTEYE TAŞI" },
-		...LIST_ROWS.map((row) => ({
-			key: row.key,
-			title: row.title,
-			description: row.description,
-			icon: row.icon,
-			iconColor: row.color,
-			iconBg: `${row.color}1f`,
-			selected: status === row.key,
-			onPress: () => onStatus?.(row.key),
-		})),
+		...LIST_ROWS.map((row) => {
+			const selected = status === row.key;
+			return {
+				key: row.key,
+				title: selected ? `${row.title} Listesinden Çıkar` : row.title,
+				description: selected ? "Bu listeden çıkar" : row.description,
+				icon: selected ? "close-circle-outline" : row.icon,
+				iconColor: selected ? Palette.error : row.color,
+				iconBg: `${selected ? Palette.error : row.color}1f`,
+				selected,
+				onPress: () => onStatus?.(selected ? null : row.key),
+			};
+		}),
 		{
 			key: "favorite",
 			title: isFavorite ? "Favorilerden Çıkar" : "Favorilere Ekle",

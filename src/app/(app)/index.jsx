@@ -68,6 +68,16 @@ const CONTENT_PAD_TOP = 0;
 /** Henüz ölçülmemiş satır için kaba yükseklik (kart + başlık + pay). */
 const FALLBACK_ROW_HEIGHT = 350;
 
+/*
+ * Hero ve "İzlemeye Devam Et" kategori listesinin veri öğesi değil, liste
+ * başlığında (ListHeaderComponent) yaşıyor. Dikey çapalama mekanizması
+ * (`useFocusCentering`) indeksle çalıştığı için onlara sanal indeks verilir:
+ * böylece odak hero'ya ya da devam et kartlarına geldiğinde ekran da
+ * kategorilerdeki gibi o bölüme kayar.
+ */
+const HERO_OFFSET_INDEX = -1;
+const CONTINUE_OFFSET_INDEX = -2;
+
 export default function Index() {
 	const router = useRouter();
 	// Giriş yapılmışsa hesap resmi avatar önceliğine sahiptir
@@ -641,9 +651,27 @@ export default function Index() {
 	 */
 	const headerHeightRef = useRef(0);
 	const rowHeightsRef = useRef([]);
+	/** "İzlemeye Devam Et" bölümünün başlık içindeki dikey konumu. */
+	const continueOffsetRef = useRef(0);
+	/** Çevrimdışı moddaki kapsayıcının başlık içindeki dikey konumu. */
+	const offlineTopRef = useRef(0);
 
 	const handleHeaderLayout = useCallback((e) => {
 		headerHeightRef.current = e.nativeEvent.layout.height;
+	}, []);
+
+	const handleOfflineLayout = useCallback((e) => {
+		offlineTopRef.current = e.nativeEvent.layout.y;
+	}, []);
+
+	// Çevrimdışı modda devam et bölümü `offlineSection` içinde; y'ler toplanır.
+	const handleOfflineContinueLayout = useCallback((e) => {
+		continueOffsetRef.current =
+			offlineTopRef.current + e.nativeEvent.layout.y;
+	}, []);
+
+	const handleContinueLayout = useCallback((e) => {
+		continueOffsetRef.current = e.nativeEvent.layout.y;
 	}, []);
 
 	const handleRowMeasured = useCallback((rowIndex, height) => {
@@ -656,6 +684,8 @@ export default function Index() {
 	 * marginBottom).
 	 */
 	const getHomeOffset = useCallback((index) => {
+		if (index === HERO_OFFSET_INDEX) return 0;
+		if (index === CONTINUE_OFFSET_INDEX) return continueOffsetRef.current;
 		let y = headerHeightRef.current + CONTENT_PAD_TOP;
 		for (let i = 0; i < index; i += 1) {
 			y +=
@@ -676,6 +706,18 @@ export default function Index() {
 		},
 		[centerRowOnScreen],
 	);
+
+	const handleHeroFocused = useCallback(() => {
+		if (Platform.isTV) {
+			centerRowOnScreen(HERO_OFFSET_INDEX);
+		}
+	}, [centerRowOnScreen]);
+
+	const handleContinueFocused = useCallback(() => {
+		if (Platform.isTV) {
+			centerRowOnScreen(CONTINUE_OFFSET_INDEX);
+		}
+	}, [centerRowOnScreen]);
 
 	// useCallback: kimliği her render'da değişirse FlatList tüm satırları
 	// yeniden render eder (TV'de kaydırma takılır).
@@ -796,6 +838,7 @@ export default function Index() {
 						 */
 						skeleton={loadingContent}
 							userAvatarUrl={user?.avatar_url || userAvatarUrl}
+							onHeroFocus={handleHeroFocused}
 							onPlayPress={() => handleMoviePress(featuredMovie)}
 							onInfoPress={() => handleMoviePress(featuredMovie)}
 							onListChanged={(newStatus, newFav) => {
@@ -827,7 +870,9 @@ export default function Index() {
 
 					{/* 2. Offline Mode State or Normal Categories */}
 						{isNoneMode ? (
-							<View style={styles.offlineSection}>
+							<View
+								style={styles.offlineSection}
+								onLayout={handleOfflineLayout}>
 								{/* Downloaded Items */}
 								{downloadedItems.length > 0 ? (
 									<View style={styles.sectionContainer}>
@@ -930,19 +975,33 @@ export default function Index() {
 
 								{/* Offline Continue Watching */}
 								{continueWatching.length > 0 && (
-									<ContinueWatchingSection
-										items={continueWatching}
-										platformName={selectedPlatform?.name}
-										onItemPress={handleContinueWatchingPress}
-										onDetails={handleMoviePress}
-										onRemoveItem={handleRemoveContinueWatching}
-										onSeeAllPress={() =>
-											router.push({
-												pathname: "/(app)/profile",
-												params: { tab: "continue" },
-											})
-										}
-									/>
+									<View onLayout={handleOfflineContinueLayout}>
+										<ContinueWatchingSection
+											items={continueWatching}
+											platformName={
+												selectedPlatform?.name
+											}
+											onItemPress={
+												handleContinueWatchingPress
+											}
+											onDetails={handleMoviePress}
+											onRemoveItem={
+												handleRemoveContinueWatching
+											}
+											onRowFocused={
+												handleContinueFocused
+											}
+											onSeeAllPress={() =>
+												router.push({
+													pathname:
+														"/(app)/profile",
+													params: {
+														tab: "continue",
+													},
+												})
+											}
+										/>
+									</View>
 								)}
 							</View>
 						) : (
@@ -950,19 +1009,33 @@ export default function Index() {
 							<>
 								{/* Continue Watching ("Kaldığın Yerden Devam Et") */}
 								{continueWatching.length > 0 && (
-									<ContinueWatchingSection
-										items={continueWatching}
-										platformName={selectedPlatform?.name}
-										onItemPress={handleContinueWatchingPress}
-										onDetails={handleMoviePress}
-										onRemoveItem={handleRemoveContinueWatching}
-										onSeeAllPress={() =>
-											router.push({
-												pathname: "/(app)/profile",
-												params: { tab: "continue" },
-											})
-										}
-									/>
+									<View onLayout={handleContinueLayout}>
+										<ContinueWatchingSection
+											items={continueWatching}
+											platformName={
+												selectedPlatform?.name
+											}
+											onItemPress={
+												handleContinueWatchingPress
+											}
+											onDetails={handleMoviePress}
+											onRemoveItem={
+												handleRemoveContinueWatching
+											}
+											onRowFocused={
+												handleContinueFocused
+											}
+											onSeeAllPress={() =>
+												router.push({
+													pathname:
+														"/(app)/profile",
+													params: {
+														tab: "continue",
+													},
+												})
+											}
+										/>
+									</View>
 								)}
 
 								{/* Kategori satırları artık FlashList'in data'sı;

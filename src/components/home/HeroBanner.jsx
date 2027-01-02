@@ -50,6 +50,11 @@ export default function HeroBanner({
 	 */
 	onNotificationsPress,
 	/**
+	 * Hero içindeki herhangi bir düğme odaklandığında — ana sayfa listesini
+	 * başa (hero'nun göründüğü konuma) kaydırır.
+	 */
+	onHeroFocus,
+	/**
 	 * İskelet modu — `movie` henüz yokken. Hero kendi geometrisini çizer ki
 	 * içerik gelince ekran zıplamasın.
 	 */
@@ -123,8 +128,8 @@ export default function HeroBanner({
 
 	/*
 	 * T2.2: zayıf cihaz (tvstick) kısayolu — arka plan afişi `original`
-	 * yerine w780 istenir, gradyan yerine düz karartma çizilir. Telefon ve
-	 * TV davranışı birebir aynı kalır.
+	 * yerine w780 istenir. Karartma görünümü tüm cihazlarda aynıdır
+	 * (gradyan).
 	 */
 	const zayifCihaz = getDeviceTierSync().tier === "tvstick";
 	const hamUri = hasBackdrop ? backdropUri : posterUri;
@@ -169,6 +174,7 @@ export default function HeroBanner({
 					<TVPressable
 						style={styles.searchPill}
 						focusedStyle={styles.focusRing}
+						onFocus={onHeroFocus}
 						onPress={onSearchPress}
 						accessibilityLabel="Ara">
 						<Ionicons
@@ -184,6 +190,7 @@ export default function HeroBanner({
 					<TVPressable
 						style={styles.headerButton}
 						focusedStyle={styles.focusRing}
+						onFocus={onHeroFocus}
 						onPress={onSearchPress}
 						accessibilityLabel="Ara">
 						<Ionicons
@@ -199,6 +206,7 @@ export default function HeroBanner({
 				<TVPressable
 					style={styles.platformPill}
 					focusedStyle={styles.focusRing}
+					onFocus={onHeroFocus}
 					onPress={onPlatformPress}>
 					{platform.favicon ? (
 						<Image
@@ -226,6 +234,7 @@ export default function HeroBanner({
 				<TVPressable
 					style={styles.headerButton}
 					focusedStyle={styles.focusRing}
+					onFocus={onHeroFocus}
 					onPress={onNotificationsPress}
 					accessibilityLabel="Bildirimler">
 					{() => (
@@ -244,6 +253,7 @@ export default function HeroBanner({
 					<TVPressable
 						style={styles.profileButton}
 						focusedStyle={styles.focusRing}
+						onFocus={onHeroFocus}
 						onPress={onProfilePress}
 						accessibilityLabel="Profil">
 						{userAvatarUrl ? (
@@ -364,6 +374,7 @@ export default function HeroBanner({
 					<TVPressable
 						ref={playButtonRef}
 						autoFocus={!skeleton && !bannerVisible}
+						onFocus={onHeroFocus}
 						style={styles.playButton}
 						focusedStyle={styles.playButtonFocused}
 						onPress={onPlayPress}
@@ -385,6 +396,7 @@ export default function HeroBanner({
 							<TVPressable
 								style={styles.listButton}
 								focusedStyle={styles.listButtonFocused}
+								onFocus={onHeroFocus}
 								disabled={!Platform.isTV}
 								onPress={
 									Platform.isTV
@@ -411,6 +423,7 @@ export default function HeroBanner({
 						<TVPressable
 							style={styles.infoButton}
 							focusedStyle={styles.infoButtonFocused}
+							onFocus={onHeroFocus}
 							onPress={onInfoPress}
 							accessibilityLabel="Detay">
 							<Ionicons
@@ -460,21 +473,18 @@ export default function HeroBanner({
 					/>
 				)}
 
-				{!skeleton &&
-					(zayifCihaz ? (
-						<View style={[styles.scrim, styles.scrimFlat]} />
-					) : (
-						<LinearGradient
-							colors={[
-								"transparent",
-								"rgba(19,19,21,0.55)",
-								"rgba(19,19,21,0.90)",
-								Palette.background,
-							]}
-							locations={[0.15, 0.45, 0.72, 1]}
-							style={styles.scrim}
-						/>
-					))}
+				{!skeleton && (
+					<LinearGradient
+						colors={[
+							"transparent",
+							"rgba(19,19,21,0.55)",
+							"rgba(19,19,21,0.90)",
+							Palette.background,
+						]}
+						locations={[0.15, 0.45, 0.72, 1]}
+						style={styles.scrim}
+					/>
+				)}
 
 				{renderContent()}
 			</View>
@@ -591,11 +601,6 @@ const styles = StyleSheet.create({
 		right: 0,
 		bottom: 0,
 		height: "92%",
-	},
-	// tvstick: gradyanı çizmek yerine tek düz yarı saydam katman.
-	scrimFlat: {
-		height: "75%",
-		backgroundColor: "rgba(19,19,21,0.85)",
 	},
 	content: {
 		position: "absolute",

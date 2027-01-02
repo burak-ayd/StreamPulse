@@ -56,7 +56,9 @@ export default function ContinueWatchingSection({
 				item={item}
 				platformName={platformName}
 				onPlay={onItemPress}
-				onDetails={onDetails}>
+				onDetails={onDetails}
+				onRemove={onRemoveItem}
+				removeLabel="İzlemeye Devam Et'ten Kaldır">
 				{(peek) => (
 					<ContinueWatchingCard
 						item={item}
@@ -66,8 +68,8 @@ export default function ContinueWatchingSection({
 								? () => peek.openMenu()
 								: undefined
 						}
-						onRemove={onRemoveItem}
 						onFocus={() => handleItemFocus(index)}
+						onRemove={onRemoveItem}
 					/>
 				)}
 			</ContentPeekMenu>

@@ -90,6 +90,16 @@ export function LibraryMenuBody({
 		}
 	};
 
+	const handleRemove = async () => {
+		try {
+			await setContentLibraryList(item, null);
+			toast.info(`"${item?.title || "İçerik"}" kitaplıktan kaldırıldı.`);
+			onChanged?.(null, favorite);
+		} catch (e) {
+			console.error("İçerik kaldırılamadı:", e);
+		}
+	};
+
 	const items = [
 		{
 			key: "header",
@@ -110,6 +120,7 @@ export function LibraryMenuBody({
 			isFavorite: favorite,
 			onStatus: handleStatus,
 			onFavorite: handleFavorite,
+			onRemove: status ? handleRemove : undefined,
 		}),
 	];
 

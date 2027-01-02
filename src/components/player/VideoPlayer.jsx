@@ -39,6 +39,7 @@ import BrightnessVolumeHud from "./BrightnessVolumeHud";
 import AppPeekMenu from "@/components/peek/AppPeekMenu";
 import { useAppMenu } from "@/components/peek/AppMenuProvider";
 import {
+	GESTURE_FEEDBACK_MS,
 	MAX_PLAYBACK_RATE,
 	MIN_BRIGHTNESS,
 	MIN_PLAYBACK_RATE,
@@ -269,6 +270,10 @@ export default function VideoPlayer({
 	const [errorMessage, setErrorMessage] = useState("");
 	const [isLocked, setIsLocked] = useState(false);
 	const [showControls, setShowControls] = useState(true);
+	// TV kumandasıyla sarma geri bildirimi — telefondaki çift dokunma balonu
+	// gibi: kontroller açılmaz, yalnızca "±10 sn" balonu görünür.
+	const [tvSeekInfo, setTvSeekInfo] = useState(null);
+	const tvSeekChainRef = useRef({ type: null, total: 0, timer: null });
 	// Yön düğmesi kaldırıldığı için (sade arayüz hedefi) durum sabittir;
 	// yalnızca `StatusBar` gizlemesi okur.
 	const [isLandscape] = useState(true);
@@ -761,6 +766,43 @@ export default function VideoPlayer({
 			return next - base;
 		},
 		[canSeek, applySeek, getSeekBase],
+	);
+
+	/**
+	 * TV kumandasıyla sarma — telefon/tabletteki çift dokunma karşılığı:
+	 * kontroller açılmaz, yalnızca yandaki "±10 sn" balonu görünür; üst üste
+	 * basışlarda toplam süre birikir (10 → 20 → 30).
+	 */
+	const tvSeekBy = useCallback(
+		(direction) => {
+			const signed = direction * seekDuration;
+			const applied = seekBy(signed);
+			const chain = tvSeekChainRef.current;
+			const type = direction < 0 ? "rewind" : "forward";
+			if (chain.type !== type) {
+				chain.type = type;
+				chain.total = 0;
+			}
+			chain.total += typeof applied === "number" ? applied : signed;
+			setTvSeekInfo({ type, delta: Math.round(Math.abs(chain.total)) });
+			if (chain.timer) clearTimeout(chain.timer);
+			chain.timer = setTimeout(() => {
+				chain.timer = null;
+				chain.type = null;
+				chain.total = 0;
+				setTvSeekInfo(null);
+			}, GESTURE_FEEDBACK_MS);
+		},
+		[seekBy, seekDuration],
+	);
+
+	useEffect(
+		() => () => {
+			if (tvSeekChainRef.current.timer) {
+				clearTimeout(tvSeekChainRef.current.timer);
+			}
+		},
+		[],
 	);
 
 	const togglePlayPause = useCallback(() => {
@@ -1713,10 +1755,9 @@ export default function VideoPlayer({
 	 * daima sarar — kumanda hangi barda olursa olsun, CloudStream'de de
 	 * böyledir.
 	 *
-	 * HUD GİZLİYKEN: sol/sağ sarmayla birlikte kontrolleri de AÇAR.
-	 * Kullanıcı isteği: "HUD kapalı iken ileri geri sararken progressbar
-	 * gözükmeli ki hangi dakikaya sarıldığı görülebilmeli." Kontroller
-	 * ilerleme çubuğunu içerdiği için tek `setShowControls(true)` yeter.
+	 * HUD GİZLİYKEN: sol/sağ ve medya tuşları telefon/tabletteki çift dokunma
+	 * sarması gibi davranır — kontroller AÇILMAZ, yalnızca yandaki "±10 sn"
+	 * balonu görünür (kullanıcı: "sarma işleminde ui gözükmesin").
 	 */
 	const focusZoneRef = useRef(null);
 	const setFocusZone = useCallback((zone) => {
@@ -1742,7 +1783,8 @@ export default function VideoPlayer({
 		 */
 		if (hasError) return;
 		if (!showControls) {
-			// HUD GİZLİ: Play/Pause, Rewind/FastForward, Left/Right → seek + HUD göster
+			// HUD GİZLİ: Play/Pause → kontrolleri açar; Left/Right/medya tuşları
+			// → balonla sarar (kontroller AÇILMAZ).
 			if (
 				eventType === "playPause" ||
 				eventType === "play" ||
@@ -1754,19 +1796,14 @@ export default function VideoPlayer({
 				return;
 			}
 			if (canSeek && (eventType === "left" || eventType === "rewind")) {
-				seekBy(-seekDuration);
-				// HUD gizliyken seek yapıldığında geçici olarak kontrolleri göster
-				setShowControls(true);
-				startHideTimerRef.current?.();
+				tvSeekBy(-1);
 				return;
 			}
 			if (
 				canSeek &&
 				(eventType === "right" || eventType === "fastForward")
 			) {
-				seekBy(seekDuration);
-				setShowControls(true);
-				startHideTimerRef.current?.();
+				tvSeekBy(1);
 				return;
 			}
 			// Diğer tuşlar (yukarı/aşağı/ok) → sadece HUD göster
@@ -1776,13 +1813,16 @@ export default function VideoPlayer({
 			// HUD GÖRÜNÜR
 			startHideTimerRef.current?.();
 
-			// Medya tuşları: odak nerede olursa olsun sarar.
+			// Medya tuşları: odak nerede olursa olsun sarar. Sarma sırasında
+			// kontroller kapanır, yalnızca balon görünür.
 			if (eventType === "rewind") {
-				seekBy(-seekDuration);
+				setShowControls(false);
+				tvSeekBy(-1);
 				return;
 			}
 			if (eventType === "fastForward") {
-				seekBy(seekDuration);
+				setShowControls(false);
+				tvSeekBy(1);
 				return;
 			}
 			if (eventType === "playPause") {
@@ -1822,13 +1862,16 @@ export default function VideoPlayer({
 			// Üst/Alt bar odaklıyken: Sol/Sağ = gezinme (varsayılan), Yukarı/Aşağı = bar değiştir
 			if (onButtonBar) return;
 
-			// Hiçbir bar odaklı değil (ör. ortadaki play/pause butonu): Sol/Sağ = seek
+			// Hiçbir bar odaklı değil (ör. ortadaki play/pause butonu): Sol/Sağ = sarma.
+			// Sarma kontrolleri kapatır, balon görünür.
 			if (canSeek && eventType === "left") {
-				seekBy(-seekDuration);
+				setShowControls(false);
+				tvSeekBy(-1);
 				return;
 			}
 			if (canSeek && eventType === "right") {
-				seekBy(seekDuration);
+				setShowControls(false);
+				tvSeekBy(1);
 				return;
 			}
 
@@ -2473,7 +2516,7 @@ export default function VideoPlayer({
 
 			{/* 5. KATMAN: Jest geri bildirimleri */}
 			<SwipeSeekPreview info={scrubInfo} duration={duration} />
-			<DoubleTapFeedback info={doubleTapInfo} />
+			<DoubleTapFeedback info={tvSeekInfo || doubleTapInfo} />
 			<SpeedUpIndicator active={speedUpActive} rate={effectiveRate} />
 			<BrightnessVolumeHud hud={hud} />
 

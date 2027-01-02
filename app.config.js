@@ -21,6 +21,14 @@ import path from "node:path";
  * cleartext varsayılan engelli. Tüm cleartext'i açmak yerine network security
  * config yazılır: base-config kapalı, yalnız loopback açık. `android/`
  * gitignored olduğu için dosya prebuild'de plugin tarafından üretilir.
+ *
+ * ⚠️ DEBUG AYRI DOSYA: Android'de `networkSecurityConfig` varken manifestteki
+ * `android:usesCleartextTraffic="true"` (debug manifestinde var) YOK SAYILIR.
+ * Bu yüzden base-config=false debug build'de de geçerli olur ve Metro / dev
+ * araçlarının http bağlantısı (`http://<LAN IP>:8081`, emülatörde `10.0.2.2`)
+ * "CLEARTEXT communication ... not permitted" ile düşer. Debug source set'ine
+ * kendi config'i yazılır: debug'da tüm cleartext açık, release/preview'da
+ * yalnız loopback.
  */
 const NETWORK_SECURITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
@@ -29,6 +37,12 @@ const NETWORK_SECURITY_CONFIG_XML = `<?xml version="1.0" encoding="utf-8"?>
 		<domain includeSubdomains="false">127.0.0.1</domain>
 		<domain includeSubdomains="false">localhost</domain>
 	</domain-config>
+</network-security-config>
+`;
+
+const NETWORK_SECURITY_CONFIG_DEBUG_XML = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+	<base-config cleartextTrafficPermitted="true"/>
 </network-security-config>
 `;
 
@@ -44,19 +58,17 @@ const withLocalhostCleartext = (config) => {
 	config = withDangerousMod(config, [
 		"android",
 		(c) => {
-			const dir = path.join(
-				c.modRequest.platformProjectRoot,
-				"app",
-				"src",
-				"main",
-				"res",
-				"xml",
-			);
-			fs.mkdirSync(dir, { recursive: true });
-			fs.writeFileSync(
-				path.join(dir, "network_security_config.xml"),
-				NETWORK_SECURITY_CONFIG_XML,
-			);
+			const src = path.join(c.modRequest.platformProjectRoot, "app", "src");
+			// Kaynak seti önceliği: build type (debug) > main; aynı isimli
+			// kaynağı debug build'de debug sürümü ezer.
+			for (const [set, xml] of [
+				["main", NETWORK_SECURITY_CONFIG_XML],
+				["debug", NETWORK_SECURITY_CONFIG_DEBUG_XML],
+			]) {
+				const dir = path.join(src, set, "res", "xml");
+				fs.mkdirSync(dir, { recursive: true });
+				fs.writeFileSync(path.join(dir, "network_security_config.xml"), xml);
+			}
 			return c;
 		},
 	]);

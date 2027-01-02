@@ -1,24 +1,39 @@
 import TVPressable from "@/components/common/TVPressable";
 import { FontFamily, Palette } from "@/constants/theme";
 import { resolvePluginName } from "@/utils/storage";
+import { formatRemainingTime } from "@/utils/formatters";
 import { cardImageUri, POSTER_QUALITY_FACTOR } from "@/utils/imageQuality";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import Image from "@/components/common/SmartImage";
-import { PixelRatio, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import {
+	CARD_POSTER_RADIUS,
+	CARD_POSTER_RATIO,
+	CARD_SUBTITLE_HEIGHT,
+	CARD_SUBTITLE_MARGIN_TOP,
+	CARD_TITLE_HEIGHT,
+	CARD_TITLE_MARGIN_TOP,
+	ROW_CARD_WIDTH,
+} from "@/components/content/CategoryCard";
+import { PixelRatio, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 /**
- * "İzlemeye Devam Et" kartı — 16:9 yatay küçük resim.
- *
- * Sabit genişlik dışa açılır: satır (`ContinueWatchingSection`) `getItemLayout`
- * adımını buradan türetir, iskelet de aynı sayıyı okur.
+ * "İzlemeye Devam Et" kartı — referans tasarımdaki ilerleme kartı
+ * (w-36, 2:3 poster, ortada oynat dairesi, altta ilerleme çubuğu, sağ üstte
+ * kalan süre etiketi, altta başlık + yüzde). Sabit genişlik dışa açılır:
+ * satır (`ContinueWatchingSection`) yatay kaydırma adımını buradan türetir.
  */
-export const CONTINUE_CARD_WIDTH = 256;
-const THUMB_HEIGHT = CONTINUE_CARD_WIDTH * (9 / 16);
+export const CONTINUE_CARD_WIDTH = ROW_CARD_WIDTH;
+/** Odaksız görsel kenarlığı — `CategoryCard` ile aynı. */
+const POSTER_BORDER_IDLE = "rgba(70, 69, 84, 0.6)";
+/** İlerleme çubuğu dolgusu ve yüzde (referans tasarımın vurgu tonu). */
+const PROGRESS_COLOR = "#6366F1";
 
 export default function ContinueWatchingCard({
 	item,
 	onPress,
 	onLongPress,
+	/** Telefon/tablet: köşedeki × doğrudan kaldırır (TV'de menüden). */
 	onRemove,
 	/** Odak geri bildirimi — satırı ekranın ortasına taşımak için (sorun 5). */
 	onFocus,
@@ -57,13 +72,14 @@ export default function ContinueWatchingCard({
 		item.type === "episode" || Boolean(item.season || item.episode);
 
 	/**
-	 * Başlık satırı: dizi adı. Alt satır: "S. Sezon E. Bölüm · X dk kaldı".
-	 * Bölüm adı burada gösterilmez (yalnızca detay sayfasında).
+	 * Başlık satırı: dizi adı. Alt satır: "S2 B5" (bölüm kısa kodu; kalan
+	 * süre artık posterin sağ üstündeki etikette). Bölüm adı burada
+	 * gösterilmez (yalnızca detay sayfasında).
 	 */
 	const seriesTitle = item.seriesTitle || item.title || "İçerik";
 	const episodeLabel =
 		isEpisode && item.season && item.episode
-			? `${item.season}. Sezon ${item.episode}. Bölüm`
+			? `S${item.season} B${item.episode}`
 			: "";
 
 	const remainingMin =
@@ -73,9 +89,7 @@ export default function ContinueWatchingCard({
 					Math.round((item.duration - (item.currentTime || 0)) / 60),
 				)
 			: 0;
-	const subtitle = [episodeLabel, remainingMin > 0 ? `${remainingMin} dk kaldı` : ""]
-		.filter(Boolean)
-		.join(" · ");
+	const remainingLabel = formatRemainingTime(remainingMin);
 
 	const pluginName = resolvePluginName(item);
 
@@ -104,65 +118,89 @@ export default function ContinueWatchingCard({
 
 						<View style={styles.overlay} />
 
+						<View style={styles.playButtonCircle}>
+							<Ionicons
+								name="play"
+								size={24}
+								color={Palette.primary}
+								style={{ marginLeft: 3 }}
+							/>
+						</View>
+
+						<LinearGradient
+							colors={["transparent", "rgba(19,19,21,0.9)"]}
+							style={styles.bottomFade}
+							pointerEvents="none"
+						/>
+
+						{/* Eklenti adı posterin sol üstünde.
+						    Tam görünsün: sığmazsa punto küçülür, "..." olmaz. */}
 						{pluginName ? (
 							<View style={styles.pluginBadge}>
-								<Text style={styles.pluginBadgeText} numberOfLines={1}>
+								<Text
+									style={styles.pluginBadgeText}
+									numberOfLines={1}
+									adjustsFontSizeToFit
+									minimumFontScale={0.7}>
 									{pluginName}
 								</Text>
 							</View>
 						) : null}
 
-						<View style={styles.playButtonCircle}>
-							<Ionicons
-								name="play"
-								size={20}
-								color={Palette.primary}
-								style={{ marginLeft: 2 }}
-							/>
-						</View>
-
-						{onRemove && (
+						{/* Telefon/tablet: doğrudan kaldırma. TV'de × odak
+						    çalıp görünmez kaldığı için menüden kaldırılır. */}
+						{onRemove && !Platform.isTV && (
 							<TouchableOpacity
 								style={styles.removeButton}
-								// TV: küçük "×" DPAD odağını çalıyor ve stilsiz
-								// kaldığı için odak görünmez oluyordu. Kaldırma
-								// işlemi uzun basma menüsünden yapılabilir.
-								focusable={false}
+								accessibilityLabel="Kaldır"
 								onPress={(e) => {
 									e.stopPropagation();
-									onRemove(item.id);
+									onRemove(item);
 								}}
 								hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
 								activeOpacity={0.7}>
 								<Ionicons
 									name="close"
-									size={14}
+									size={12}
 									color={Palette.onSurface}
 								/>
 							</TouchableOpacity>
 						)}
 
-						<View style={styles.progressBarBackground}>
+						{/* Yüzde + kalan süre yan yana, ilerleme çubuğunun üstünde. */}
+						<View style={styles.remainingPill}>
+							<Text style={styles.progressText} numberOfLines={1}>
+								%{progressPercent}
+							</Text>
+							{remainingLabel ? (
+								<Text
+									style={styles.remainingText}
+									numberOfLines={1}>
+									{remainingLabel}
+								</Text>
+							) : null}
+						</View>
+
+						<View style={styles.progressTrack}>
 							<View
 								style={[
-									styles.progressBarFill,
+									styles.progressFill,
 									{ width: `${progressPercent}%` },
 								]}
 							/>
 						</View>
 					</View>
 
-					<View style={styles.infoContainer}>
-						<View style={styles.titleRow}>
-							<Text style={styles.title} numberOfLines={1}>
-								{seriesTitle}
-							</Text>
-							<Text style={styles.percent}>%{progressPercent}</Text>
-						</View>
+					<Text
+						style={[styles.title, focused && styles.titleFocused]}
+						numberOfLines={1}>
+						{seriesTitle}
+					</Text>
+					{episodeLabel ? (
 						<Text style={styles.subtitle} numberOfLines={1}>
-							{subtitle || " "}
+							{episodeLabel}
 						</Text>
-					</View>
+					) : null}
 				</View>
 			)}
 		</TVPressable>
@@ -172,29 +210,25 @@ export default function ContinueWatchingCard({
 const styles = StyleSheet.create({
 	card: {
 		width: CONTINUE_CARD_WIDTH,
-		borderRadius: 12,
-		backgroundColor: Palette.surfaceLow,
-		overflow: "hidden",
-		// Odak halkası kalınlığı SABİT; odakta yalnız rengi değişir
-		// (kalınlık değişimi relayout + geçişte takılma demek).
-		borderWidth: 3,
-		borderColor: "transparent",
 	},
 	cardFocused: {
 		// Ölçek, satırdaki boşluk sayesinde komşunun altına girmiyor.
 		transform: [{ scale: 1.06 }],
-		borderColor: Palette.primary,
 	},
 	thumbnailWrapper: {
-		width: CONTINUE_CARD_WIDTH,
-		height: THUMB_HEIGHT,
+		width: "100%",
+		// Kategori kartıyla aynı görsel oranı ve odak halkası.
+		aspectRatio: CARD_POSTER_RATIO,
+		borderRadius: CARD_POSTER_RADIUS,
 		overflow: "hidden",
 		position: "relative",
 		backgroundColor: Palette.surfaceHighest,
+		borderWidth: 3,
+		borderColor: POSTER_BORDER_IDLE,
 	},
 	thumbnailWrapperFocused: {
 		// TV performans: odak anında elevation/shadow değiştirilmez.
-		backgroundColor: Palette.surfaceBright,
+		borderColor: Palette.primary,
 	},
 	thumbnail: {
 		width: "100%",
@@ -216,13 +250,47 @@ const styles = StyleSheet.create({
 		justifyContent: "center",
 		alignItems: "center",
 	},
+	bottomFade: {
+		position: "absolute",
+		left: 0,
+		right: 0,
+		bottom: 0,
+		height: "34%",
+	},
+	remainingPill: {
+		position: "absolute",
+		bottom: 22,
+		right: 8,
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 4,
+		paddingHorizontal: 8,
+		paddingVertical: 2,
+		borderRadius: 999,
+		backgroundColor: "rgba(0, 0, 0, 0.75)",
+		borderWidth: 1,
+		borderColor: "rgba(255, 255, 255, 0.15)",
+	},
+	progressText: {
+		color: PROGRESS_COLOR,
+		fontFamily: FontFamily.semiBold,
+		fontSize: 10,
+		lineHeight: 13,
+	},
+	remainingText: {
+		color: Palette.onSurface,
+		fontFamily: FontFamily.semiBold,
+		fontSize: 10,
+		lineHeight: 13,
+		letterSpacing: 0.2,
+	},
 	removeButton: {
 		position: "absolute",
-		top: 8,
-		right: 8,
-		width: 24,
-		height: 24,
-		borderRadius: 12,
+		top: 6,
+		right: 6,
+		width: 20,
+		height: 20,
+		borderRadius: 10,
 		backgroundColor: "rgba(19, 19, 21, 0.85)",
 		justifyContent: "center",
 		alignItems: "center",
@@ -231,57 +299,51 @@ const styles = StyleSheet.create({
 		position: "absolute",
 		top: 8,
 		left: 8,
-		maxWidth: "60%",
-		backgroundColor: "rgba(32, 31, 33, 0.9)",
+		maxWidth: "70%",
 		paddingHorizontal: 6,
 		paddingVertical: 2,
 		borderRadius: 4,
+		backgroundColor: "rgba(53, 52, 55, 0.9)",
 	},
 	pluginBadgeText: {
 		color: Palette.secondary,
 		fontFamily: FontFamily.semiBold,
-		fontSize: 9,
+		fontSize: 10,
+		lineHeight: 13,
 		letterSpacing: 0.3,
 		textTransform: "uppercase",
 	},
-	progressBarBackground: {
+	progressTrack: {
 		position: "absolute",
-		bottom: 0,
-		left: 0,
-		right: 0,
-		height: 4,
-		backgroundColor: Palette.surfaceHighest,
+		bottom: 10,
+		left: 8,
+		right: 8,
+		height: 6,
+		borderRadius: 3,
+		backgroundColor: "rgba(255, 255, 255, 0.25)",
+		overflow: "hidden",
 	},
-	progressBarFill: {
+	progressFill: {
 		height: "100%",
-		backgroundColor: Palette.primaryContainer,
-	},
-	infoContainer: {
-		padding: 12,
-		gap: 2,
-	},
-	titleRow: {
-		flexDirection: "row",
-		alignItems: "center",
-		gap: 8,
+		borderRadius: 3,
+		backgroundColor: PROGRESS_COLOR,
 	},
 	title: {
-		flex: 1,
 		color: Palette.onSurface,
 		fontFamily: FontFamily.semiBold,
 		fontSize: 14,
-		lineHeight: 20,
-		letterSpacing: -0.2,
+		lineHeight: CARD_TITLE_HEIGHT,
+		letterSpacing: -0.1,
+		marginTop: CARD_TITLE_MARGIN_TOP,
 	},
-	percent: {
+	titleFocused: {
 		color: Palette.primary,
-		fontFamily: FontFamily.semiBold,
-		fontSize: 12,
 	},
 	subtitle: {
 		color: Palette.onSurfaceVariant,
 		fontFamily: FontFamily.regular,
 		fontSize: 12,
-		lineHeight: 16,
+		lineHeight: CARD_SUBTITLE_HEIGHT,
+		marginTop: CARD_SUBTITLE_MARGIN_TOP,
 	},
 });

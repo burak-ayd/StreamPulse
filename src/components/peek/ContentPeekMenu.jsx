@@ -33,13 +33,16 @@ export default function ContentPeekMenu({
 	platformName,
 	onPlay,
 	onDetails,
+	/** Bağlama özel kaldırma (ör. devam et satırı) — menüde ek satır açar. */
+	onRemove,
+	removeLabel,
 	preview = true,
 	children,
 }) {
 	const { open } = useAppMenu();
 	const spec = useMemo(
-		() => ({ item, platformName, onPlay, onDetails }),
-		[item, platformName, onPlay, onDetails],
+		() => ({ item, platformName, onPlay, onDetails, onRemove, removeLabel }),
+		[item, platformName, onPlay, onDetails, onRemove, removeLabel],
 	);
 
 	const trigger = useMemo(
@@ -70,7 +73,7 @@ export function ContentMenuBody({
 	compact = false,
 	width,
 }) {
-	const { item, platformName, onPlay, onDetails } = spec;
+	const { item, platformName, onPlay, onDetails, onRemove, removeLabel } = spec;
 	const router = useRouter();
 	const { toast } = useFeedback();
 	const { requestDownload, getDownloadState, isDownloadPending, isDownloaded } =
@@ -168,6 +171,18 @@ export function ContentMenuBody({
 			);
 		} catch (e) {
 			console.error("Favori değiştirilemedi:", e);
+		}
+	};
+
+	// Listeden çıkarma: tüm izleme listelerinden/kitaplık görünümünden kaldırır
+	// (izlenme verisi silinmez — bkz. `setContentLibraryList`).
+	const handleRemove = async () => {
+		try {
+			await setContentLibraryList(item, null);
+			toast.info(`"${title}" kaldırıldı.`);
+			onRemove?.(item);
+		} catch (e) {
+			console.error("İçerik kaldırılamadı:", e);
 		}
 	};
 
@@ -344,6 +359,8 @@ export function ContentMenuBody({
 						isFavorite: favorite,
 						onStatus: handleStatus,
 						onFavorite: handleFavorite,
+						onRemove: status || onRemove ? handleRemove : undefined,
+						removeLabel,
 					}).filter((i) => i.type !== "label"),
 				},
 				{
