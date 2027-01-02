@@ -79,7 +79,17 @@ export const ROW_CARD_GAP = 12;
  */
 export const CARD_POSTER_RATIO = 2 / 3;
 export const CARD_POSTER_RADIUS = 12;
-export const CARD_TITLE_HEIGHT = 20; // lineHeight
+/**
+ * Başlık 2 satıra kadar sığar. Sığmayan TEK başlıkta yerel
+ * `adjustsFontSizeToFit` puntoyu `CARD_TITLE_MIN_FONT_SIZE`e kadar küçültür
+ * (Android'de destekli — bkz. ReactTextViewManager / TextLayoutManager).
+ */
+export const CARD_TITLE_LINES = 2;
+export const CARD_TITLE_LINE_HEIGHT = 20; // lineHeight
+export const CARD_TITLE_FONT_SIZE = 14;
+/** Uzun başlıkta taban: daha fazla küçültmek okunmaz yapar. */
+export const CARD_TITLE_MIN_FONT_SIZE = 10;
+export const CARD_TITLE_HEIGHT = CARD_TITLE_LINE_HEIGHT * CARD_TITLE_LINES; // blok yüksekliği
 export const CARD_TITLE_MARGIN_TOP = 8;
 export const CARD_SUBTITLE_HEIGHT = 16; // lineHeight
 export const CARD_SUBTITLE_MARGIN_TOP = 2;
@@ -252,7 +262,11 @@ function CategoryCard({
 				<View style={styles.title}>
 					<Animated.Text
 						style={[styles.titleText, titleStyle]}
-						numberOfLines={1}>
+						numberOfLines={CARD_TITLE_LINES}
+						adjustsFontSizeToFit
+						minimumFontScale={
+							CARD_TITLE_MIN_FONT_SIZE / CARD_TITLE_FONT_SIZE
+						}>
 						{title}
 					</Animated.Text>
 				</View>
@@ -355,12 +369,15 @@ const styles = StyleSheet.create({
 	},
 	title: {
 		marginTop: CARD_TITLE_MARGIN_TOP,
+		// Sabit yükseklik: kart boyu başlık uzunluğundan bağımsız kalır.
+		height: CARD_TITLE_HEIGHT,
+		overflow: "hidden",
 	},
 	titleText: {
 		color: Palette.onSurface,
 		fontFamily: FontFamily.semiBold,
-		fontSize: 14,
-		lineHeight: CARD_TITLE_HEIGHT,
+		fontSize: CARD_TITLE_FONT_SIZE,
+		lineHeight: CARD_TITLE_LINE_HEIGHT,
 		letterSpacing: -0.1,
 	},
 	/**

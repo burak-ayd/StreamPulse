@@ -25,7 +25,7 @@ import {
 	CARD_POSTER_RATIO,
 	CARD_SUBTITLE_HEIGHT,
 	CARD_SUBTITLE_MARGIN_TOP,
-	CARD_TITLE_HEIGHT,
+	CARD_TITLE_LINE_HEIGHT,
 	CARD_TITLE_MARGIN_TOP,
 	ROW_CARD_WIDTH,
 } from "@/components/content/CategoryCard";
@@ -58,7 +58,7 @@ function CategoryCardSkeleton({
 					/>
 					<SkeletonLine
 						width="82%"
-						height={CARD_TITLE_HEIGHT - 4}
+						height={CARD_TITLE_LINE_HEIGHT - 4}
 						style={{ marginTop: CARD_TITLE_MARGIN_TOP }}
 					/>
 					{/* Alt satır "row" varyantında da çizilir (sezon/bölüm

@@ -11,7 +11,7 @@ import {
 	CARD_POSTER_RATIO,
 	CARD_SUBTITLE_HEIGHT,
 	CARD_SUBTITLE_MARGIN_TOP,
-	CARD_TITLE_HEIGHT,
+	CARD_TITLE_LINE_HEIGHT,
 	CARD_TITLE_MARGIN_TOP,
 	ROW_CARD_WIDTH,
 } from "@/components/content/CategoryCard";
@@ -191,9 +191,12 @@ export default function ContinueWatchingCard({
 						</View>
 					</View>
 
+					{/* Sığmayan başlıkta punto küçülür, "..." olmaz. */}
 					<Text
 						style={[styles.title, focused && styles.titleFocused]}
-						numberOfLines={1}>
+						numberOfLines={1}
+						adjustsFontSizeToFit
+						minimumFontScale={0.7}>
 						{seriesTitle}
 					</Text>
 					{episodeLabel ? (
@@ -332,7 +335,7 @@ const styles = StyleSheet.create({
 		color: Palette.onSurface,
 		fontFamily: FontFamily.semiBold,
 		fontSize: 14,
-		lineHeight: CARD_TITLE_HEIGHT,
+		lineHeight: CARD_TITLE_LINE_HEIGHT,
 		letterSpacing: -0.1,
 		marginTop: CARD_TITLE_MARGIN_TOP,
 	},
